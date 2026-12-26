@@ -1,450 +1,180 @@
 "use client";
-import { useEffect, useState, useCallback } from "react";
+import { useState, useEffect } from "react";
 import {
-  Activity,
-  Database,
-  Cpu,
-  RefreshCw,
-  Server,
-  Wifi,
-  Router,
-  ReceiptText,
-  Search,
-  LayoutDashboard,
-  Users,
-  MonitorSmartphone,
-  ChartSpline,
-  Bell,
-  Menu,
-  X,
-  ChevronRight,
-  Wallet,
-  Radio,
-  ArrowDown,
-  ArrowUp,
   Layers,
-  Plug,
-  Settings2,
+  Mail,
+  LockKeyhole,
+  ArrowRight,
+  Eye,
+  EyeOff,
 } from "lucide-react";
-const features = [
-  [LayoutDashboard, "Dashboard", ""],
-  [
-    ChartSpline,
-    "Network traffic",
-    "Illustrative throughput only. Interface polling requires a read-only router connection.",
-  ],
-  [
-    Users,
-    "Hotspot users",
-    "Active sessions will appear after connecting the MikroTik router.",
-  ],
-  [
-    MonitorSmartphone,
-    "Vendo machines",
-    "Device availability requires a verified JuanFi device source.",
-  ],
-  [
-    ReceiptText,
-    "Sales reports",
-    "JuanFi sales are not connected. No payments have been imported.",
-  ],
-  [
-    Router,
-    "MikroTik router",
-    "Not connected. This preview has no access to your RB4011.",
-  ],
-  [Plug, "Connections", "MikroTik router and JuanFi sales are not connected."],
-  [
-    Settings2,
-    "Settings",
-    "Control the display of illustrative data on this dashboard.",
-  ],
-] as const;
-const cards = [
-  [Wallet, "Today's sales", "₱2,480", "of ₱3,000 goal", 83],
-  [Users, "Active users", "128", "of 160 users", 80],
-  [Radio, "Vendos online", "18", "of 20 devices", 90],
-  [Cpu, "Router CPU", "24%", "of capacity", 24],
-] as const;
-const ranges = ["24 hours", "7 days", "30 days"];
-const data = [
-  [22, 54, 46, 88, 57, 70, 42],
-  [35, 63, 40, 57, 92, 55, 72],
-  [70, 48, 77, 39, 64, 46, 83],
-];
-function Traffic({ demo }: { demo: boolean }) {
-  const [range, setRange] = useState(0);
-  const [index, point] = useState(3);
-  const values = [
-    data[range],
-    data[range].map((_, i) => Math.round(data[range][(i + 2) % 7] * 0.56)),
-  ];
-  const labels = [
-    ["00:00", "04:00", "08:00", "12:00", "16:00", "20:00", "24:00"],
-    ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-    ["Day 1", "6", "11", "16", "21", "26", "30"],
-  ][range];
-  return (
-    <section id="traffic">
-      <div className="line">
-        <h2>Network traffic</h2>
-        <select
-          aria-label="Traffic period"
-          disabled={!demo}
-          value={range}
-          onChange={(e) => setRange(+e.target.value)}
-        >
-          {ranges.map((r, i) => (
-            <option value={i} key={r}>
-              {r}
-            </option>
-          ))}
-        </select>
-      </div>
-      {demo ? (
-        <>
-          <div className="legend">
-            <ArrowDown />
-            Download <ArrowUp />
-            Upload <small>Mbps</small>
-          </div>
-          <div
-            className="plot"
-            onPointerMove={(e) => {
-              const box = e.currentTarget.getBoundingClientRect();
-              point(
-                Math.max(
-                  0,
-                  Math.min(
-                    6,
-                    Math.round((6 * (e.clientX - box.left)) / box.width),
-                  ),
-                ),
-              );
-            }}
-          >
-            {[100, 75, 50, 25, 0].map((n) => (
-              <div className="grid" style={{ bottom: n + "%" }} key={n}>
-                <small>{n}</small>
-              </div>
-            ))}
-            <svg
-              width="100%"
-              height="100%"
-              viewBox="0 0 600 100"
-              preserveAspectRatio="none"
-            >
-              {values.map((v, k) => {
-                const d =
-                  "M0 " +
-                  (100 - v[0]) +
-                  v
-                    .slice(1)
-                    .map(
-                      (n, i) =>
-                        " C" +
-                        (100 * i + 50) +
-                        " " +
-                        (100 - v[i]) +
-                        " " +
-                        (100 * i + 50) +
-                        " " +
-                        (100 - n) +
-                        " " +
-                        (100 * i + 100) +
-                        " " +
-                        (100 - n),
-                    )
-                    .join("");
-                const c = k ? "#d355ff" : "#46caff";
-                return (
-                  <g key={k}>
-                    <defs>
-                      <linearGradient id={"g" + k} x2="0" y2="1">
-                        <stop stopColor={c} stopOpacity=".55" />
-                        <stop offset="1" stopColor={c} stopOpacity=".02" />
-                      </linearGradient>
-                    </defs>
-                    <path d={d + " V100 H0Z"} fill={"url(#g" + k + ")"} />
-                    <path
-                      d={d}
-                      stroke={c}
-                      strokeWidth="2"
-                      vectorEffect="non-scaling-stroke"
-                      fill="none"
-                    />
-                  </g>
-                );
-              })}
-            </svg>
-            <div
-              className="cursor"
-              style={{
-                left: (index * 100) / 6 + "%",
-                height: values[0][index] + "%",
-              }}
-            >
-              <b
-                style={{
-                  transform:
-                    "translateX(-" +
-                    (index === 0 ? 10 : index === 6 ? 95 : 50) +
-                    "%)",
-                }}
-              >
-                ↓ {values[0][index]}　↑ {values[1][index]}
-              </b>
-            </div>
-          </div>
-          <div className="axis">
-            {labels.map((l) => (
-              <small key={l}>{l}</small>
-            ))}
-          </div>
-        </>
-      ) : (
-        <p>Connect a router to see throughput.</p>
-      )}
-    </section>
-  );
-}
-
-type Signal = boolean | null;
-export default function Overview() {
-  const [states, setStates] = useState<Signal[]>([null, null, null]);
-  const [time, setTime] = useState("");
-  const [busy, setBusy] = useState(false);
-  const check = useCallback(async () => {
-    setBusy(true);
+import { Overview } from "./dashboard";
+export type Account = {
+  email: string;
+  events: { createdAt: string; action: string }[];
+};
+const url = "/api/v1/auth";
+const headers = { "Content-Type": "application/json", "X-TikControl": "1" };
+export default function Home() {
+  const [account, set] = useState<Account>();
+  const [setup, init] = useState<boolean>();
+  const [error, warn] = useState("");
+  const [busy, wait] = useState(false);
+  const [visible, reveal] = useState(false);
+  async function load() {
     try {
-      const response = await fetch("/api/v1/health", {
-        cache: "no-store",
-        signal: AbortSignal.timeout(4000),
-      });
-      const result = await response.json();
-      if (typeof result.database !== "boolean") throw Error();
-      setStates([true, result.database, result.worker]);
+      const r = await fetch(url, { cache: "no-store" });
+      if (!r.ok) throw Error();
+      const data = await r.json();
+      if (data.email) set(data);
+      else if (typeof data.setup === "boolean") {
+        set(undefined);
+        init(data.setup);
+      } else throw Error();
     } catch {
-      setStates([false, null, null]);
-    } finally {
-      setTime(new Date().toLocaleTimeString());
-      setBusy(false);
+      warn("Could not check your session. Refresh to retry.");
     }
-  }, []);
-  useEffect(() => {
-    void check();
-    const timer = setInterval(check, 15000);
-    return () => clearInterval(timer);
-  }, [check]);
-  const [demo, show] = useState(process.env.NODE_ENV === "development");
-  const [menu, toggle] = useState(false);
-  const [panel, open] = useState(-1);
-  const [query, search] = useState("");
-  function go(i: number) {
-    search("");
-    toggle(false);
-    open(i === 0 ? -1 : i);
-    if (i === 0) window.scrollTo(0, 0);
   }
-  const ready = states.every(Boolean);
-  const mode = (
-    <button className="mode" onClick={() => show(!demo)}>
-      {demo ? "Sample data" : "Show sample data"}
-      <i className={demo ? "on" : ""} />
-    </button>
-  );
+  useEffect(() => {
+    document.body.classList.toggle(
+      "light",
+      localStorage.getItem("theme") === "light",
+    );
+    void load();
+    window.addEventListener("focus", load);
+    return () => window.removeEventListener("focus", load);
+  }, []);
+  async function logout() {
+    try {
+      const r = await fetch(url + "/logout", {
+        method: "POST",
+        headers,
+        body: "{}",
+      });
+      if (!r.ok) throw Error();
+      location.reload();
+    } catch {
+      alert("Sign-out failed. Check connectivity and try again.");
+    }
+  }
+  if (account) return <Overview account={account} logout={logout} />;
   return (
-    <>
-      {menu && (
-        <button
-          className="shade"
-          aria-label="Close menu"
-          onClick={() => toggle(false)}
-        />
-      )}
-      <aside className={menu ? "visible" : ""}>
+    <div className="access">
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (busy) return;
+          const fields = new FormData(e.currentTarget);
+          if (setup && fields.get("repeat") !== fields.get("password"))
+            return warn("Passwords must match.");
+          wait(true);
+          warn("");
+          try {
+            const r = await fetch(url, {
+              method: "POST",
+              headers,
+              body: JSON.stringify({
+                email: fields.get("email"),
+                password: fields.get("password"),
+                setup,
+              }),
+            });
+            if (r.ok) {
+              reveal(false);
+              await load();
+            } else if (r.status === 409) {
+              await load();
+              warn("Account status changed. Please try again.");
+            } else
+              warn(
+                r.status === 429
+                  ? "Too many attempts. Try again in one minute."
+                  : r.status === 401
+                    ? "Incorrect email or password."
+                    : "Could not continue. Check the form and try again.",
+              );
+          } catch {
+            warn("Connection lost. Please retry.");
+          } finally {
+            wait(false);
+          }
+        }}
+      >
         <div className="brand">
           <Layers />
           TikControl
         </div>
-        {features.map(([Icon, title], i) => (
-          <div key={title}>
-            {[0, 4, 6].includes(i) && (
+        {setup === undefined ? (
+          <p>{error || "Checking your session…"}</p>
+        ) : (
+          <>
+            <h1>{setup ? "Create owner account" : "Welcome back"}</h1>
+            <p>
+              {setup
+                ? "Set up your private TikControl dashboard."
+                : "Sign in to manage your hotspot network."}
+            </p>
+            <label>
+              Email address
+              <span>
+                <Mail />
+                <input
+                  required
+                  name="email"
+                  type="email"
+                  maxLength={254}
+                  autoComplete="username"
+                  placeholder="you@example.com"
+                />
+              </span>
+            </label>
+            <label>
+              Password
+              <span>
+                <LockKeyhole />
+                <input
+                  required
+                  name="password"
+                  type={visible ? "text" : "password"}
+                  minLength={12}
+                  maxLength={128}
+                  autoComplete={setup ? "new-password" : "current-password"}
+                  placeholder={
+                    setup ? "At least 12 characters" : "Enter your password"
+                  }
+                />
+                <button
+                  type="button"
+                  aria-label={visible ? "Hide password" : "Show password"}
+                  onClick={() => reveal(!visible)}
+                >
+                  {visible ? <EyeOff /> : <Eye />}
+                </button>
+              </span>
+            </label>
+            {setup && (
               <label>
-                {i === 0 ? "Overview" : i === 4 ? "Management" : "System"}
+                Confirm password
+                <span>
+                  <LockKeyhole />
+                  <input
+                    required
+                    name="repeat"
+                    autoComplete="new-password"
+                    type="password"
+                    placeholder="Repeat your password"
+                  />
+                </span>
               </label>
             )}
-            <button className={i === 0 ? "active" : ""} onClick={() => go(i)}>
-              <Icon />
-              {title}
+            {error && <p role="alert">{error}</p>}
+            <button disabled={busy} className="refresh">
+              {busy ? "Please wait…" : setup ? "Create account" : "Sign in"}
+              <ArrowRight />
             </button>
-          </div>
-        ))}
-        <div className="foot">
-          <Wifi />
-          TikControl <small>v0.1.0</small>
-        </div>
-      </aside>
-      <main>
-        <header>
-          <button
-            className="mobile"
-            aria-label="Menu"
-            onClick={() => toggle(true)}
-          >
-            <Menu />
-          </button>
-          <div className="search">
-            <Search />
-            <input
-              placeholder="Search dashboard…"
-              aria-label="Search dashboard"
-              value={query}
-              onChange={(e) => search(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") search("");
-                if (e.key === "Enter") {
-                  const i = features.findIndex((f) =>
-                    f[1].toLowerCase().includes(query.toLowerCase()),
-                  );
-                  if (i >= 0) go(i);
-                }
-              }}
-            />
-            {query && (
-              <section>
-                {features.map(
-                  ([, name], i) =>
-                    name.toLowerCase().includes(query.toLowerCase()) && (
-                      <button key={name} onClick={() => go(i)}>
-                        {name}
-                      </button>
-                    ),
-                )}
-                <small>No matches</small>
-              </section>
-            )}
-          </div>
-          <button
-            title="Refresh status"
-            aria-label="Refresh status"
-            disabled={busy}
-            onClick={check}
-          >
-            <RefreshCw />
-          </button>
-          <button
-            title="Notifications"
-            aria-label="Notifications"
-            onClick={() => open(8)}
-          >
-            <Bell />
-          </button>
-          <div className="profile">
-            <b>TC</b>
-            <span>TikControl</span>
-          </div>
-        </header>
-        <article>
-          <div className="line">
-            <h1>Dashboard</h1>
-            {mode}
-          </div>
-          <div className="cards">
-            {cards.map(([Icon, name, value, caption, n], i) => (
-              <button key={name} onClick={() => go([4, 2, 3, 5][i])}>
-                <span>
-                  <Icon />
-                  {name}
-                </span>
-                <strong>{demo ? value : "—"}</strong>
-                <small>{demo ? caption : "Not connected"}</small>
-                {demo && (
-                  <em
-                    style={{
-                      background:
-                        "conic-gradient(white " + n + "%,#ffffff40 0)",
-                    }}
-                  >
-                    <b>{n}%</b>
-                  </em>
-                )}
-              </button>
-            ))}
-          </div>
-          <div className="body">
-            <div>
-              <Traffic demo={demo} />
-              <div className="pair">
-                {[Router, ReceiptText].map((Icon, i) => (
-                  <button
-                    className="connect"
-                    key={i}
-                    onClick={() => go(i ? 4 : 5)}
-                  >
-                    <Icon />
-                    <div>
-                      {i ? "JuanFi sales" : "MikroTik router"}
-                      <small>Not connected</small>
-                    </div>
-                    <ChevronRight />
-                  </button>
-                ))}
-              </div>
-            </div>
-            <section>
-              <div className="line">
-                <h2>System health</h2>
-                <Activity />
-              </div>
-              <p>Live service checks</p>
-              {[Server, Database, Cpu].map((Icon, i) => (
-                <div className="service" key={i}>
-                  <Icon />
-                  <div>
-                    {["NestJS API", "PostgreSQL", "Background worker"][i]}
-                    <small data-status={String(states[i])}>
-                      ●　
-                      {states[i] === null
-                        ? "Unknown"
-                        : states[i]
-                          ? "Online"
-                          : "Unavailable"}
-                    </small>
-                  </div>
-                </div>
-              ))}
-              <small>Last checked {time || "—"}</small>
-              <button className="refresh" disabled={busy} onClick={check}>
-                <RefreshCw />
-                {busy ? "Checking…" : "Refresh status"}
-              </button>
-            </section>
-          </div>
-        </article>
-      </main>
-      {panel >= 0 && (
-        <dialog
-          ref={(el) => {
-            if (el && !el.open) el.showModal();
-          }}
-          onCancel={() => open(-1)}
-        >
-          <div className="line">
-            <h2>{features[panel]?.[1] || "Notifications"}</h2>
-            <button aria-label="Close" onClick={() => open(-1)}>
-              <X />
-            </button>
-          </div>
-          <p>
-            {features[panel]?.[2] ||
-              (ready
-                ? "All local services are online."
-                : "Check the system health panel for service status.")}
-          </p>
-          {panel === 7 && mode}
-        </dialog>
-      )}
-    </>
+          </>
+        )}
+      </form>
+    </div>
   );
 }

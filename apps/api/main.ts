@@ -7,12 +7,15 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
-import { PrismaClient } from "@prisma/client";
-const db = new PrismaClient();
+import { db, current, Auth } from "./auth";
+import { Req, UnauthorizedException, Header } from "@nestjs/common";
+import type { IncomingMessage } from "node:http";
 @Controller("api/v1")
 class HealthController {
   @Get("health")
-  async health() {
+  @Header("Cache-Control", "no-store")
+  async health(@Req() req: IncomingMessage) {
+    if (!(await current(req))) throw new UnauthorizedException();
     let beat;
     try {
       beat = await db.heartbeat.findUnique({ where: { id: "worker" } });
@@ -24,10 +27,10 @@ class HealthController {
     return { database: true, worker: true };
   }
 }
-@Module({ controllers: [HealthController] })
+@Module({ controllers: [HealthController, Auth] })
 class ApiModule {}
 async function start() {
   const app = await NestFactory.create(ApiModule);
-  await app.listen(4000, "127.0.0.1");
+  await app.listen(Number(process.env.API_PORT || 4000), "127.0.0.1");
 }
 void start();

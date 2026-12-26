@@ -536,3 +536,114 @@ dialog::backdrop,
     margin-bottom: 52px;
   }
 }
+.access {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(ellipse at top left, #254585, transparent 53%),
+    radial-gradient(ellipse at bottom right, #422268, transparent 50%), #111331;
+  padding: 20px;
+  color: white;
+}
+form {
+  width: min(100%, 435px);
+  min-width: 0;
+  padding: clamp(22px, 5vw, 42px);
+  border-radius: 24px;
+  background: #222248;
+  box-shadow: 0 24px 80px #09062680;
+  border: 1px solid #494879;
+}
+form .brand {
+  padding: 0;
+  height: auto;
+  margin-bottom: 32px;
+}
+form p {
+  margin: 8px 0 22px;
+  color: #c0bfdf;
+}
+form label {
+  margin: 18px 0;
+  color: white;
+  font-size: 14px;
+}
+form span {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid #444272;
+  background: #19193b;
+  border-radius: 10px;
+  padding: 14px;
+  margin-top: 8px;
+  color: #bab8e0;
+}
+form span:focus-within {
+  border-color: #988aff;
+}
+form input {
+  color: white;
+}
+form .refresh {
+  margin-top: 26px;
+  height: 48px;
+}
+form [role="alert"] {
+  color: #ffb7c6;
+}
+.light {
+  --panel: white;
+  --muted: #565580;
+  --border: 1px solid #dadbf0;
+  background: #f2f3fe;
+  color: #23234c;
+}
+.light aside button,
+.light header,
+.light .legend,
+.light dialog {
+  color: #484574;
+}
+.light aside .active,
+.light button:hover,
+.light .mode,
+.light select,
+.light .refresh {
+  color: white;
+}
+.light .service svg,
+.light .connect svg:first-child {
+  background: #edecff;
+  color: #6355ca;
+}
+.light [data-status="true"] {
+  color: #007760;
+}
+.light .grid {
+  border-color: #d4d3ef;
+}
+.cursor b,
+.cards button {
+  color: white;
+}
+.foot {
+  padding: 10px 0;
+}
+dialog {
+  overflow-wrap: anywhere;
+}
+@media (min-width: 1081px) {
+  aside.collapsed {
+    display: none;
+  }
+  aside.collapsed + main {
+    margin-left: 0;
+  }
+}
+@media (max-width: 1080px) {
+  .desktopMenu {
+    display: none;
+  }
+}

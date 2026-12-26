@@ -12,6 +12,7 @@ model Organization {
   name      String
   createdAt DateTime @default(now())
   routers   Router[]
+  owner     Owner?
 }
 
 model Router {
@@ -27,4 +28,34 @@ model Router {
 model Heartbeat {
   id     String   @id
   seenAt DateTime @updatedAt
+}
+
+model Owner {
+  id             String       @id @default("primary")
+  email          String       @unique
+  passwordHash   String
+  organizationId String       @unique @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  sessions       Session[]
+  events         Event[]
+  createdAt      DateTime     @default(now())
+}
+
+model Session {
+  digest    String   @id
+  ownerId   String
+  owner     Owner    @relation(fields: [ownerId], references: [id])
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+model Event {
+  id        String   @id @default(uuid()) @db.Uuid
+  ownerId   String
+  owner     Owner    @relation(fields: [ownerId], references: [id])
+  action    String
+  createdAt DateTime @default(now())
+
+  @@index([ownerId, createdAt])
 }

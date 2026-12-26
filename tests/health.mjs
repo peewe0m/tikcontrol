@@ -1,20 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 const base = "http://127.0.0.1:3000";
-test("dashboard identifies unconnected services", async () => {
-  const res = await fetch(base);
-  assert.equal(res.status, 200);
-  const page = await res.text();
-  for (const name of [
-    "TikControl",
-    "JuanFi sales",
-    "MikroTik router",
-    "Not connected",
-  ])
-    assert.ok(page.includes(name));
+test("public shell contains no private dashboard", async () => {
+  const page = await (await fetch(base)).text();
+  assert.match(page, /TikControl/);
+  assert.doesNotMatch(page, /JuanFi sales/);
 });
-test("web proxy reports database and recent heartbeat", async () => {
-  const res = await fetch(base + "/api/v1/health");
-  assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { database: true, worker: true });
+test("anonymous health check denied", async () => {
+  assert.equal((await fetch(base + "/api/v1/health")).status, 401);
+});
+test("anonymous session only exposes setup flag", async () => {
+  const state = await (await fetch(base + "/api/v1/auth")).json();
+  assert.deepEqual(Object.keys(state), ["setup"]);
 });

@@ -1,0 +1,73 @@
+import "dotenv/config";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawn, execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { PrismaClient } from "@prisma/client";
+import { setTimeout as pause } from "node:timers/promises";
+
+test("isolated owner lifecycle", async (t) => {
+  const url = new URL(process.env.DATABASE_URL);
+  assert.ok(["localhost", "127.0.0.1"].includes(url.hostname));
+  const schema = "test_" + randomUUID().replaceAll("-", "");
+  url.searchParams.set("schema", schema);
+  const env = { ...process.env, DATABASE_URL: url.href, API_PORT: "4197" };
+  const db = new PrismaClient({ datasourceUrl: url.href });
+  execFileSync(
+    process.execPath,
+    ["node_modules/prisma/build/index.js", "migrate", "deploy"],
+    { env },
+  );
+  const api = spawn(process.execPath, ["dist/api/main.js"], {
+    env,
+    stdio: ["ignore", "ignore", "inherit"],
+  });
+  t.after(async () => {
+    api.kill();
+    await db.$executeRawUnsafe('DROP SCHEMA "' + schema + '" CASCADE');
+    await db.$disconnect();
+  });
+  const base = "http://127.0.0.1:4197/api/v1/";
+  for (let i = 0; i < 60; i++) {
+    await pause(100);
+    if (api.exitCode !== null) assert.fail("Test API did not start");
+    if (await fetch(base + "auth").catch(() => null)) break;
+  }
+  const body = {
+    email: "owner@example.test",
+    password: randomUUID(),
+    setup: true,
+  };
+  const post = (path = "auth", cookie = "", origin = "http://localhost:3000") =>
+    fetch(base + path, {
+      method: "POST",
+      headers: {
+        origin,
+        cookie,
+        "content-type": "application/json",
+        "x-tikcontrol": "1",
+      },
+      body: JSON.stringify(body),
+    });
+  const health = (cookie) => fetch(base + "health", { headers: { cookie } });
+  assert.equal((await post("auth", "", "https://invalid.example")).status, 403);
+  const created = await post();
+  assert.equal(created.status, 201);
+  const cookie = created.headers.get("set-cookie").split(";")[0];
+  assert.match(created.headers.get("set-cookie"), /HttpOnly/);
+  assert.equal((await post()).status, 409);
+  await db.heartbeat.create({ data: { id: "worker" } });
+  assert.equal((await health(cookie)).status, 200);
+  assert.equal((await post("auth/logout", cookie)).status, 201);
+  assert.equal((await health(cookie)).status, 401);
+  body.setup = false;
+  const password = body.password;
+  body.password = randomUUID();
+  assert.equal((await post()).status, 401);
+  body.password = password;
+  const second = (await post()).headers.get("set-cookie").split(";")[0];
+  assert.equal((await health(second)).status, 200);
+  await db.session.updateMany({ data: { expiresAt: new Date(0) } });
+  assert.equal((await health(second)).status, 401);
+  assert.equal(await db.event.count(), 4);
+});
