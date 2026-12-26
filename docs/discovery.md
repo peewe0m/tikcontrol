@@ -12,9 +12,15 @@ Two flash binaries were supplied. Neither establishes the source revision or an 
 
 ## Open questions
 
-1. Confirm RouterOS version and packages from redacted WinBox Resources and Packages screens.
+1. Verify which management services are reachable over the private management path.
 2. Match the installed JuanFi release to an upstream tag or documented build.
-3. Identify where the operator reads sales. Reconcile a redacted daily report with individual transactions before importing revenue.
+3. Check whether the JuanFi website supports transaction export or documented read-only access. Reconcile a redacted daily report with individual transactions before importing revenue.
 4. Document management connectivity and a recovery path independent of the router connection being changed.
 
 Keep device images, portal originals, credentials, backups and customer records outside version control.
+
+## Confirmed integration targets
+
+WinBox and the router export agree on RouterOS 7.22.1 stable for the RB4011iGS+ (ARM). The export contains hotspot profiles, queues, scripts and scheduled tasks. Review dependencies before proposing changes. Preserve existing automation by default.
+
+The operator checks sales through the [JuanFi website](https://juanfi.juansystems.com/). Sales references in the router export do not establish a complete ledger. Check for stable transaction IDs, machine identifiers, timestamps, amounts and reversals in a redacted website report. No website API has been verified.
