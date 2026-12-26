@@ -1,4 +1,5 @@
 "use client";
+import { Sales, useSales, peso } from "./sales";
 import { Monitor, useRouterStatus } from "./monitor";
 import { UserRound, LogOut } from "lucide-react";
 import type { Account } from "./page";
@@ -255,6 +256,7 @@ export function Overview({
   const [demo, show] = useState(process.env.NODE_ENV === "development");
   const status = useRouterStatus();
   const live = status.live;
+  const sales = useSales(status);
   useEffect(() => {
     if (status.paired) show(false);
   }, [status.paired]);
@@ -414,18 +416,22 @@ export function Overview({
                 <strong>
                   {demo
                     ? value
-                    : live && i === 1
-                      ? live.active
-                      : live && i === 3
-                        ? live.cpu + "%"
-                        : "—"}
+                    : i === 0 && sales.current?.totals
+                      ? peso(sales.current.totals[0])
+                      : live && i === 1
+                        ? live.active
+                        : live && i === 3
+                          ? live.cpu + "%"
+                          : "—"}
                 </strong>
                 <small>
                   {demo
                     ? caption
-                    : i === 1 || i === 3
-                      ? status.state
-                      : "Not connected"}
+                    : i === 0
+                      ? sales.label
+                      : i === 1 || i === 3
+                        ? status.state
+                        : "Not connected"}
                 </small>
                 {demo && (
                   <em
@@ -464,7 +470,7 @@ export function Overview({
                     <Icon />
                     <div>
                       {i ? "JuanFi sales" : "MikroTik router"}
-                      <small>{i ? "Not connected" : status.state}</small>
+                      <small>{i ? sales.label : status.state}</small>
                     </div>
                     <ChevronRight />
                   </button>
@@ -521,7 +527,9 @@ export function Overview({
               <X />
             </button>
           </div>
-          {monitoring ? (
+          {panel === 4 ? (
+            <Sales sales={sales} status={status} setup={() => go(5)} />
+          ) : monitoring ? (
             <Monitor status={status} />
           ) : (
             <p>

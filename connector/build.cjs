@@ -11,5 +11,9 @@ const adapter = ts.transpileModule(source, {
 }).outputText;
 fs.writeFileSync(
   "apps/web/public/tikcontrol-connector.txt",
-  adapter + "\n" + fs.readFileSync("connector/desktop.cjs", "utf8"),
+  adapter +
+    "\n" +
+    fs.readFileSync("connector/sales.cjs", "utf8") +
+    "\n" +
+    fs.readFileSync("connector/desktop.cjs", "utf8"),
 );

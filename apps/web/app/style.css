@@ -855,3 +855,31 @@ dialog:has(.monitor) {
   cursor: progress;
   opacity: 0.8;
 }
+.sales section {
+  margin: 16px 0;
+  background: linear-gradient(115deg, #5638db, #9336e7);
+  color: white;
+}
+.sales section small {
+  color: white;
+}
+.sales .counter {
+  border-top: var(--border);
+  padding: 14px 0;
+  display: grid;
+  gap: 8px;
+}
+.sales summary {
+  cursor: pointer;
+  font-size: 14px;
+}
+.sales [role="alert"] {
+  padding: 12px;
+  background: #522b42;
+  color: white;
+  border-radius: 10px;
+}
+dialog:has(.sales) {
+  width: min(94vw, 490px);
+  max-width: 94vw;
+}

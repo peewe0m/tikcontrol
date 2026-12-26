@@ -31,3 +31,11 @@ These tests reflect vendor release notes. No version has passed lab validation y
 3. In a lab, test two equal payments in one minute, a reconnect, a time extension, a duplicate import and a midnight reset. Expect two distinct equal payments, no extra revenue on reconnect or replay and no negative sale from the reset.
 4. If stable IDs exist, import one page atomically with its cursor. Quarantine changed amounts under the same ID. Without reliable identity, retain totals separately and flag missing intervals. Never add counter totals to imported payments.
 5. Enable transaction reporting only after unexplained differences are resolved. Keep optional GCash disabled until payment confirmation and reversal handling are verified.
+
+## Phase 5 · Read-only sales counters
+
+Download the updated connector in Sales reports. Stop the previous process with Ctrl+C, start the new file and pair in router setup. Select **Read sales counters** to enable polling in this tab. Compare a device and period with the JuanFi report using the router date before relying on the figures.
+
+The connector reads the router date, lists script names and requests the source of matching JF-Sales-<device>-State-V1 records only, excluding the Test record. It never executes scripts. Only parsed counter data and device labels are returned to the paired tab. No sales history is persisted. This custom 16-field format is not guaranteed on other installations.
+
+Each refresh replaces the snapshot. Totals cover discovered records only and are withheld for missing, unreadable or out-of-date records among those discovered. Unallocated amounts remain separate. These counters cannot establish individual payments, payment method or commercial license revenue. If access fails, keep the read-only role and check the collector format and permissions.

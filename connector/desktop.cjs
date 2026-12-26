@@ -63,6 +63,7 @@ async function startLocal() {
   );
 }
 function createBridge(site, code, first, read) {
+  let salesRequest, lastSales;
   const expiry = Date.now() + 300000;
   let token = "",
     attempts = 0,
@@ -109,6 +110,19 @@ function createBridge(site, code, first, read) {
       const server = req.socket.server;
       res.on("finish", () => server.close());
       return finish(200);
+    }
+    if (req.method === "GET" && req.url === "/sales") {
+      try {
+        if (!lastSales || Date.now() - lastSales.readAt >= 30000) {
+          salesRequest ??= readSales(read)
+            .then((result) => (lastSales = result))
+            .finally(() => (salesRequest = undefined));
+          await salesRequest;
+        }
+        return finish(200, lastSales);
+      } catch {
+        return finish(503);
+      }
     }
     if (req.method !== "GET" || req.url !== "/reading") return finish(404);
     try {
