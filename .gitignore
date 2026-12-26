@@ -10,3 +10,7 @@ backups/
 attachments/
 node_modules/
 .next/
+dist/
+*.tsbuildinfo
+*.log
+next-env.d.ts

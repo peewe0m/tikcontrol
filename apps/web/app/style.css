@@ -1,0 +1,173 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #f4f7fb;
+  color: #132542;
+  font:
+    16px Arial,
+    sans-serif;
+}
+header {
+  background: white;
+  border-bottom: 1px solid #dee6ef;
+}
+nav,
+main {
+  width: min(1000px, 92%);
+  margin: auto;
+}
+nav,
+button,
+strong,
+.heading,
+aside div,
+section {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+nav {
+  height: 74px;
+  font-weight: 800;
+  font-size: 23px;
+  letter-spacing: -1px;
+}
+svg {
+  color: #2762df;
+}
+small {
+  margin-left: auto;
+  font: 14px Arial;
+  color: #546985;
+  letter-spacing: 0;
+}
+.heading {
+  justify-content: space-between;
+  margin: 36px 0 22px;
+}
+h1 {
+  font-size: clamp(22px, 4vw, 32px);
+  margin: 0;
+  letter-spacing: -1px;
+}
+button,
+.card,
+aside {
+  background: white;
+  border: 1px solid #dce4ee;
+  border-radius: 15px;
+}
+button {
+  cursor: pointer;
+  padding: 11px 14px;
+  color: #25487b;
+  font-weight: bold;
+  border-radius: 9px;
+  white-space: nowrap;
+}
+button:hover {
+  background: #edf3ff;
+}
+section {
+  background: linear-gradient(110deg, #102344, #164ca1);
+  color: white;
+  border-radius: 20px;
+  position: relative;
+  padding: 36px;
+  overflow: hidden;
+}
+section div {
+  z-index: 1;
+}
+section > svg {
+  width: 43%;
+  position: absolute;
+  right: -2%;
+  color: #65caff;
+  opacity: 0.48;
+}
+strong,
+strong svg {
+  font-size: 12px;
+  letter-spacing: 1.6px;
+  color: #88dcff;
+}
+h2 {
+  font-size: clamp(24px, 4vw, 34px);
+  letter-spacing: -1px;
+  margin: 24px 0 10px;
+}
+p {
+  color: #c1d6f5;
+  font-size: 14px;
+  margin: 0;
+}
+article {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin: 20px 0 36px;
+}
+.card {
+  padding: 24px;
+  display: grid;
+  gap: 16px;
+}
+span {
+  color: #66758d;
+  font-size: 14px;
+}
+span:before {
+  content: "●";
+  margin-right: 7px;
+}
+span[data-state="true"] {
+  color: #08795c;
+}
+span[data-state="false"] {
+  color: #b23f20;
+}
+aside div {
+  padding: 20px;
+}
+aside div + div {
+  border-top: 1px solid #e4ebf4;
+}
+main {
+  padding-bottom: 40px;
+}
+@media (max-width: 690px) {
+  article {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .card {
+    display: flex;
+    padding: 16px;
+    align-items: center;
+    gap: 9px;
+  }
+  span {
+    margin-left: auto;
+  }
+  section {
+    padding: 25px 18px;
+  }
+  section > svg {
+    opacity: 0.12;
+  }
+  b,
+  small,
+  span {
+    font-size: 13px;
+  }
+  button {
+    padding: 10px;
+    gap: 6px;
+  }
+  aside div {
+    padding: 16px;
+  }
+}
