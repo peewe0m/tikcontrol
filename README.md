@@ -2,7 +2,7 @@
 
 A development dashboard for JuanFi hotspot operators. The first deployment targets one MikroTik RB4011 and one owner. The existing portal and vending devices continue operating independently.
 
-**Phase 4 · Read-only monitoring.** See [router setup](docs/monitoring.md). Keep the app private. The first visitor can create the single owner account. Use a unique development password (12–128 characters) and store it in a password manager. There is no email recovery or MFA yet. Sessions last eight hours. Owner account shows the last 15 authentication events and a sign-out control. Settings changes the browser theme. Router polling requires private worker settings. Payment integration remains disconnected.
+**Phase 4 · Read-only monitoring.** See [router setup](docs/monitoring.md). Keep the app private. The first visitor can create the master admin account. Use a unique development password (12–128 characters) and store it in a password manager. There is no email recovery or MFA yet. Sessions last eight hours. Owner account shows the last 15 authentication events and a sign-out control. Settings changes the browser theme. Router polling requires private worker settings. Payment integration remains disconnected.
 
 - [Development sequence and release checks](ROADMAP.md)
 - [JuanFi compatibility and sales evidence](docs/juanfi.md)
@@ -25,3 +25,9 @@ Open http://127.0.0.1:3000 and run `npm test` in a second terminal after all thr
 Setup generates a private .env once, starts PostgreSQL on loopback port 5433, generates Prisma Client and deploys migrations. Keep .env paired with the database volume. Never commit it. Stop PostgreSQL with `docker compose stop`. For an existing local PostgreSQL instance, set DATABASE_URL in .env to a dedicated empty development database and use `npm run migrate` instead of setup.
 
 The authenticated Next.js dashboard requests GET /api/v1/health to NestJS on loopback port 4000. A worker updates one database row every five seconds. Missing or older than 20 seconds returns HTTP 503. The dashboard polls every 15 seconds. Anonymous health requests return 401. The test suite creates a disposable PostgreSQL schema locally and uses port 4197. Run it only on a development machine. No customer or router data is seeded. Tenant authorization, job processing and router integration are future phases.
+
+## Commercial registration preview
+
+The existing primary owner is the sole master admin. On a fresh database, complete initial setup privately before allowing other visitors. Additional registrations always start pending. Sign in as master admin, open Registrations and verify applicants independently before approving or rejecting. Each applicant gets a separate organization. Decisions are final in this interface. No email verification, licensing, billing or customer router polling is enabled. The single monitoring worker remains assigned to the primary organization.
+
+To test, use separate browser profiles for the admin and a new email. The Cloud preview uses partitioned secure cookies and can fall back to a tab-memory session if the embedded browser blocks cookies. Reloading may then require another sign-in. Local deployments use HTTP-only session cookies. Do not expose this development setup to the public.

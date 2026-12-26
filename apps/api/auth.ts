@@ -12,7 +12,13 @@ import {
   HttpException,
   Header,
 } from "@nestjs/common";
-import { randomBytes, createHash, scrypt, timingSafeEqual } from "node:crypto";
+import {
+  randomBytes,
+  randomUUID,
+  createHash,
+  scrypt,
+  timingSafeEqual,
+} from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { PrismaClient, Prisma } from "@prisma/client";
 
@@ -28,7 +34,9 @@ function cookie(res: ServerResponse, value: string) {
     "Set-Cookie",
     "tik_session=" +
       value +
-      "; Path=/; HttpOnly; SameSite=Lax; Max-Age=" +
+      (process.env.CODEX_PREVIEW_HOST
+        ? "; Path=/; HttpOnly; SameSite=None; Partitioned; Max-Age="
+        : "; Path=/; HttpOnly; SameSite=Lax; Max-Age=") +
       (value ? ttl : 0) +
       (secure ? "; Secure" : ""),
   );
@@ -45,12 +53,18 @@ function derive(password: string, salt: string) {
   );
 }
 export async function current(req: IncomingMessage) {
-  const token = req.headers.cookie?.match(
-    /(?:^|;\s*)tik_session=([a-f0-9]{64})(?:;|$)/,
-  )?.[1];
-  if (!token) return null;
+  const token =
+    (process.env.CODEX_PREVIEW_HOST && req.headers["x-tik-session"]) ||
+    req.headers.cookie?.match(
+      /(?:^|;\s*)tik_session=([a-f0-9]{64})(?:;|$)/,
+    )?.[1];
+  if (typeof token !== "string" || !token) return null;
   return db.session.findFirst({
-    where: { digest: digest(token), expiresAt: { gt: new Date() } },
+    where: {
+      owner: { access: "APPROVED" },
+      digest: digest(token),
+      expiresAt: { gt: new Date() },
+    },
   });
 }
 export function mutation(req: IncomingMessage) {
@@ -74,17 +88,20 @@ export class Auth {
   async status(@Req() req: IncomingMessage) {
     const session = await current(req);
     if (!session) return { setup: !(await db.owner.count()) };
-    return db.owner.findUniqueOrThrow({
-      where: { id: session.ownerId },
-      select: {
-        email: true,
-        events: {
-          orderBy: { createdAt: "desc" },
-          take: 15,
-          select: { action: true, createdAt: true },
+    return {
+      master: session.ownerId === id,
+      ...(await db.owner.findUniqueOrThrow({
+        where: { id: session.ownerId },
+        select: {
+          email: true,
+          events: {
+            orderBy: { createdAt: "desc" },
+            take: 15,
+            select: { action: true, createdAt: true },
+          },
         },
-      },
-    });
+      })),
+    };
   }
   @Post("logout")
   async logout(
@@ -96,12 +113,58 @@ export class Auth {
     if (session)
       await db.$transaction([
         db.session.deleteMany({ where: { digest: session.digest } }),
-        db.event.create({ data: { ownerId: id, action: "Signed out" } }),
+        db.event.create({
+          data: { ownerId: session.ownerId, action: "Signed out" },
+        }),
       ]);
     cookie(res, "");
     return { ok: true };
   }
+  private async master(req: IncomingMessage) {
+    if ((await current(req))?.ownerId !== id) throw new ForbiddenException();
+  }
+  @Get("registrations")
+  @Header("Cache-Control", "no-store")
+  async registrations(@Req() req: IncomingMessage) {
+    await this.master(req);
+    return db.owner.findMany({
+      where: { id: { not: id } },
+      orderBy: [{ access: "asc" }, { createdAt: "desc" }],
+      select: { id: true, email: true, access: true, createdAt: true },
+    });
+  }
+  @Post("review")
+  async review(
+    @Req() req: IncomingMessage,
+    @Body() body: Record<string, unknown>,
+  ) {
+    mutation(req);
+    await this.master(req);
+    const target = body?.id,
+      access = body?.access;
+    if (
+      typeof target !== "string" ||
+      target === id ||
+      !(access === "APPROVED" || access === "REJECTED")
+    )
+      throw new BadRequestException();
+    await db.$transaction(async (tx) => {
+      const result = await tx.owner.updateMany({
+        where: { id: target, access: "PENDING" },
+        data: { access },
+      });
+      if (!result.count) throw new ConflictException();
+      await tx.event.createMany({
+        data: [
+          { ownerId: id, action: access + " registration " + target },
+          { ownerId: target, action: "Registration " + access.toLowerCase() },
+        ],
+      });
+    });
+    return { ok: true };
+  }
   @Post()
+  @Header("Cache-Control", "no-store")
   async enter(
     @Req() req: IncomingMessage,
     @Res({ passthrough: true }) res: ServerResponse,
@@ -129,29 +192,54 @@ export class Auth {
     attempts.push(Date.now());
     running++;
     try {
-      const owner = await db.owner.findUnique({ where: { id } });
-      if (body.setup !== !owner) throw new ConflictException();
+      const register = body.register === true;
+      const owner = await db.owner.findUnique({ where: { email } });
+      if (body.setup || register) {
+        if (
+          owner ||
+          (body.setup && register) ||
+          body.setup === Boolean(await db.owner.count())
+        )
+          throw new ConflictException();
+      }
       const [salt, hash] = owner?.passwordHash.split(":") ?? [
         randomBytes(16).toString("hex"),
         "",
       ];
       const key = await derive(password, salt);
+      if (register) {
+        await db.owner.create({
+          data: {
+            id: randomUUID(),
+            email,
+            passwordHash: salt + ":" + key.toString("hex"),
+            organization: { create: { name: "TikControl" } },
+            events: { create: { action: "Registration requested" } },
+          },
+        });
+        return { pending: true };
+      }
+      if (!owner && !body.setup) throw new UnauthorizedException();
       if (
         owner &&
         (!timingSafeEqual(key, Buffer.from(hash, "hex")) ||
           owner.email !== email)
       ) {
         await db.event.create({
-          data: { ownerId: id, action: "Sign-in failed" },
+          data: { ownerId: owner.id, action: "Sign-in failed" },
         });
         throw new UnauthorizedException();
       }
+      if (owner && owner.access !== "APPROVED")
+        throw new ForbiddenException(owner.access);
+      const ownerId = owner?.id ?? id;
       const token = randomBytes(32).toString("hex");
       await db.$transaction(async (tx) => {
         if (!owner)
           await tx.owner.create({
             data: {
               id,
+              access: "APPROVED",
               email,
               passwordHash: salt + ":" + key.toString("hex"),
               organization: { create: { name: "TikControl" } },
@@ -162,16 +250,21 @@ export class Auth {
         });
         await tx.session.create({
           data: {
-            ownerId: id,
+            ownerId,
             digest: digest(token),
             expiresAt: new Date(Date.now() + ttl * 1000),
           },
         });
         await tx.event.create({
-          data: { ownerId: id, action: owner ? "Signed in" : "Owner created" },
+          data: { ownerId, action: owner ? "Signed in" : "Owner created" },
         });
       });
       cookie(res, token);
+      if (
+        process.env.CODEX_PREVIEW_HOST &&
+        req.headers["x-tik-preview"] === "1"
+      )
+        return { ok: true, previewSession: token };
       return { ok: true };
     } catch (e) {
       if (

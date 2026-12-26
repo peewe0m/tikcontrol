@@ -681,3 +681,20 @@ dialog:has(.monitor) {
   width: min(92vw, 500px);
   max-width: 92vw;
 }
+.alternate {
+  margin: 21px auto 0;
+  color: #c0baff;
+  font-weight: 500;
+}
+.access [role="status"] {
+  color: #82e5c7;
+  margin-top: 18px;
+}
+.requests section {
+  padding: 15px;
+  border: var(--border);
+  margin: 12px 0;
+}
+.requests .mode {
+  color: white;
+}

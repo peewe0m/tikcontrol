@@ -8,12 +8,14 @@ import {
   Eye,
   EyeOff,
 } from "lucide-react";
+import { api, usePreviewToken } from "./session";
 import { Overview } from "./dashboard";
 export type Account = {
+  master: boolean;
   email: string;
   events: { createdAt: string; action: string }[];
 };
-const url = "/api/v1/auth";
+const url = "auth";
 const headers = { "Content-Type": "application/json", "X-TikControl": "1" };
 export default function Home() {
   const [account, set] = useState<Account>();
@@ -21,13 +23,18 @@ export default function Home() {
   const [error, warn] = useState("");
   const [busy, wait] = useState(false);
   const [visible, reveal] = useState(false);
+  const [register, change] = useState(false);
+  const [notice, note] = useState("");
+  const creating = setup || register;
   async function load() {
     try {
-      const r = await fetch(url, { cache: "no-store" });
+      const r = await api(url, { cache: "no-store" });
       if (!r.ok) throw Error();
       const data = await r.json();
-      if (data.email) set(data);
-      else if (typeof data.setup === "boolean") {
+      if (data.email) {
+        set(data);
+        return true;
+      } else if (typeof data.setup === "boolean") {
         set(undefined);
         init(data.setup);
       } else throw Error();
@@ -46,7 +53,7 @@ export default function Home() {
   }, []);
   async function logout() {
     try {
-      const r = await fetch(url + "/logout", {
+      const r = await api(url + "/logout", {
         method: "POST",
         headers,
         body: "{}",
@@ -64,27 +71,61 @@ export default function Home() {
         onSubmit={async (e) => {
           e.preventDefault();
           if (busy) return;
+          const form = e.currentTarget;
           const fields = new FormData(e.currentTarget);
-          if (setup && fields.get("repeat") !== fields.get("password"))
+          if (creating && fields.get("repeat") !== fields.get("password"))
             return warn("Passwords must match.");
           wait(true);
+          note("");
           warn("");
           try {
-            const r = await fetch(url, {
+            const r = await api(url, {
               method: "POST",
-              headers,
+              headers: { ...headers, "x-tik-preview": "1" },
               body: JSON.stringify({
                 email: fields.get("email"),
                 password: fields.get("password"),
                 setup,
+                register,
               }),
             });
             if (r.ok) {
               reveal(false);
-              await load();
+              const result = await r.json();
+              form.reset();
+              if (result.pending) {
+                change(false);
+                note(
+                  "Registration submitted. A master admin must approve it before you can sign in.",
+                );
+                return;
+              }
+              usePreviewToken("");
+              if (!(await load())) {
+                if (result.previewSession) {
+                  usePreviewToken(result.previewSession);
+                  if (await load()) return;
+                }
+                warn(
+                  "Session could not be saved. Open this preview in a separate browser tab.",
+                );
+              }
+            } else if (r.status === 403) {
+              const result = await r.json();
+              warn(
+                result.message === "PENDING"
+                  ? "Your registration is awaiting approval."
+                  : result.message === "REJECTED"
+                    ? "Your registration was declined. Contact the administrator."
+                    : "Open the preview in a new tab and try again.",
+              );
             } else if (r.status === 409) {
               await load();
-              warn("Account status changed. Please try again.");
+              warn(
+                register
+                  ? "This email is already registered. Sign in instead."
+                  : "Account status changed. Please try again.",
+              );
             } else
               warn(
                 r.status === 429
@@ -108,11 +149,19 @@ export default function Home() {
           <p>{error || "Checking your session…"}</p>
         ) : (
           <>
-            <h1>{setup ? "Create owner account" : "Welcome back"}</h1>
+            <h1>
+              {register
+                ? "Register for TikControl"
+                : setup
+                  ? "Create master admin"
+                  : "Welcome back"}
+            </h1>
             <p>
-              {setup
-                ? "Set up your private TikControl dashboard."
-                : "Sign in to manage your hotspot network."}
+              {register
+                ? "Request access to your own workspace."
+                : setup
+                  ? "Set up your private TikControl dashboard."
+                  : "Sign in to manage your hotspot network."}
             </p>
             <label>
               Email address
@@ -138,9 +187,9 @@ export default function Home() {
                   type={visible ? "text" : "password"}
                   minLength={12}
                   maxLength={128}
-                  autoComplete={setup ? "new-password" : "current-password"}
+                  autoComplete={creating ? "new-password" : "current-password"}
                   placeholder={
-                    setup ? "At least 12 characters" : "Enter your password"
+                    creating ? "At least 12 characters" : "Enter your password"
                   }
                 />
                 <button
@@ -152,7 +201,7 @@ export default function Home() {
                 </button>
               </span>
             </label>
-            {setup && (
+            {creating && (
               <label>
                 Confirm password
                 <span>
@@ -167,11 +216,33 @@ export default function Home() {
                 </span>
               </label>
             )}
+            {notice && <p role="status">{notice}</p>}
             {error && <p role="alert">{error}</p>}
             <button disabled={busy} className="refresh">
-              {busy ? "Please wait…" : setup ? "Create account" : "Sign in"}
+              {busy
+                ? "Please wait…"
+                : register
+                  ? "Submit registration"
+                  : setup
+                    ? "Create account"
+                    : "Sign in"}
               <ArrowRight />
             </button>
+            {!setup && (
+              <button
+                type="button"
+                className="alternate"
+                onClick={(e) => {
+                  e.currentTarget.form?.reset();
+                  change(!register);
+                  warn("");
+                  note("");
+                  reveal(false);
+                }}
+              >
+                {register ? "Back to sign in" : "Register a new account"}
+              </button>
+            )}
           </>
         )}
       </form>

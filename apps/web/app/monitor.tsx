@@ -34,7 +34,7 @@ export function useRouterStatus() {
   const [busy, wait] = useState(false);
   const load = useCallback(async () => {
     try {
-      const r = await fetch("/api/v1/router", {
+      const r = await api("router", {
         cache: "no-store",
         signal: AbortSignal.timeout(5000),
       });
@@ -69,7 +69,7 @@ export function useRouterStatus() {
     wait(true);
     warn("");
     try {
-      const r = await fetch("/api/v1/router" + (name ? "" : "/check"), {
+      const r = await api("router" + (name ? "" : "/check"), {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-TikControl": "1" },
         body: JSON.stringify({ name }),
@@ -196,3 +196,5 @@ export function Monitor({
     </div>
   );
 }
+
+import { api } from "./session";

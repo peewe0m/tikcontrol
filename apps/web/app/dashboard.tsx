@@ -227,7 +227,7 @@ export function Overview({
   const check = useCallback(async () => {
     setBusy(true);
     try {
-      const response = await fetch("/api/v1/health", {
+      const response = await api("health", {
         cache: "no-store",
         signal: AbortSignal.timeout(4000),
       });
@@ -298,10 +298,16 @@ export function Overview({
             </button>
           </div>
         ))}
+        {account.master && (
+          <button onClick={() => go(10)}>
+            <Users />
+            Registrations
+          </button>
+        )}
         <div className="foot">
           <button onClick={() => go(9)}>
             <UserRound />
-            Owner account
+            {account.master ? "Master admin" : "My account"}
           </button>
         </div>
       </aside>
@@ -480,15 +486,21 @@ export function Overview({
         >
           <div className="line">
             <h2>
-              {panel === 9
-                ? "Owner account"
-                : features[panel]?.[1] || "Notifications"}
+              {panel === 10
+                ? "Registrations"
+                : panel === 9
+                  ? account.master
+                    ? "Master admin"
+                    : "My account"
+                  : features[panel]?.[1] || "Notifications"}
             </h2>
             <button aria-label="Close" onClick={() => open(-1)}>
               <X />
             </button>
           </div>
-          {monitoring ? (
+          {panel === 10 && account.master ? (
+            <Registrations />
+          ) : monitoring ? (
             <Monitor status={status} />
           ) : (
             <p>
@@ -526,3 +538,6 @@ export function Overview({
     </>
   );
 }
+
+import { api } from "./session";
+import { Registrations } from "./registrations";

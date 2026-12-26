@@ -87,7 +87,55 @@ test("isolated owner lifecycle", async (t) => {
   body.password = password;
   const second = (await post()).headers.get("set-cookie").split(";")[0];
   assert.equal((await health(second)).status, 200);
+  assert.equal(await db.event.count(), 5);
+  Object.assign(body, {
+    email: "second@example.test",
+    register: true,
+    master: true,
+  });
+  const registered = await post();
+  assert.deepEqual(await registered.json(), { pending: true });
+  assert.equal(registered.headers.get("set-cookie"), null);
+  body.register = false;
+  assert.equal((await post()).status, 403);
+  const list = async (token) =>
+    fetch(base + "auth/registrations", { headers: { cookie: token } });
+  const [request] = await (await list(second)).json();
+  assert.equal(request.access, "PENDING");
+  assert.ok(!request.passwordHash);
+  const review = (token, access = "APPROVED", id = request.id) =>
+    fetch(base + "auth/review", {
+      method: "POST",
+      headers: {
+        cookie: token,
+        origin: "http://localhost:3000",
+        "x-tikcontrol": "1",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ id, access }),
+    });
+  assert.equal((await review("")).status, 403);
+  assert.equal((await review(second)).status, 201);
+  assert.equal((await review(second)).status, 409);
+  const approved = (await post()).headers.get("set-cookie").split(";")[0];
+  assert.equal((await list(approved)).status, 403);
+  assert.equal((await review(approved)).status, 403);
+  assert.equal(
+    (
+      await (
+        await fetch(base + "router", { headers: { cookie: approved } })
+      ).json()
+    ).router,
+    null,
+  );
+  Object.assign(body, { email: "declined@example.test", register: true });
+  assert.equal((await post()).status, 201);
+  const [other] = await (await list(second)).json();
+  assert.equal((await review(second, "REJECTED", other.id)).status, 201);
+  assert.equal(
+    (await db.owner.findUnique({ where: { id: other.id } })).access,
+    "REJECTED",
+  );
   await db.session.updateMany({ data: { expiresAt: new Date(0) } });
   assert.equal((await health(second)).status, 401);
-  assert.equal(await db.event.count(), 5);
 });

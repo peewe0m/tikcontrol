@@ -35,7 +35,14 @@ model Heartbeat {
   seenAt DateTime @updatedAt
 }
 
+enum Access {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 model Owner {
+  access         Access       @default(PENDING)
   id             String       @id @default("primary")
   email          String       @unique
   passwordHash   String
