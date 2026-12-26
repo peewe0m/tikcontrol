@@ -837,3 +837,21 @@ dialog:has(.monitor) {
 .monitor p {
   line-height: 1.5;
 }
+.monitor .pairNote {
+  padding: 12px;
+  border-radius: 10px;
+  background: #24434e;
+  color: #a1ffe2;
+}
+.monitor .pairNote[role="alert"] {
+  background: #582d4c;
+  color: #ffe3ee;
+}
+.openLocal {
+  color: inherit;
+  text-underline-offset: 4px;
+}
+.monitor [aria-busy="true"] {
+  cursor: progress;
+  opacity: 0.8;
+}

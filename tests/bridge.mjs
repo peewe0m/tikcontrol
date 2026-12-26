@@ -42,8 +42,9 @@ test("connector restricts origin, consumes code once and requires session", asyn
     403,
   );
   assert.equal((await send("/reading", "")).status, 403);
+  assert.equal((await send("/pair", "00000000")).status, 401);
   const { token } = await send("/pair", "12345678");
   assert.ok(token);
-  assert.equal((await send("/pair", "12345678")).status, 403);
+  assert.equal((await send("/pair", "12345678")).status, 409);
   assert.equal((await send("/reading", token)).cpu, 5);
 });

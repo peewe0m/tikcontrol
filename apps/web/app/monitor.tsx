@@ -45,7 +45,14 @@ export function useRouterStatus() {
   const [token, connect] = useState("");
   const [reading, update] = useState<(Reading & { time: number }) | null>(null);
   const [lost, fail] = useState(false);
+  const [pairing, setPairing] = useState(false);
   async function pair(code: string) {
+    if (pairing || token) return;
+    if (!/^\d{8}$/.test(code)) {
+      warn("Enter all 8 digits from PowerShell.");
+      return;
+    }
+    setPairing(true);
     wait(true);
     warn("");
     try {
@@ -54,12 +61,24 @@ export function useRouterStatus() {
       connect(result.token);
       fail(false);
     } catch (e) {
+      const reason = e instanceof Error ? e.message : "";
+      const messages: Record<string, string> = {
+        "403":
+          "The connector rejected this code. Check the digits. If the code is over five minutes old or has already been used, restart the connector.",
+        "409":
+          "This connector is already paired. Stop it with Ctrl+C and run it again for a new code.",
+        "410":
+          "The code expired. Stop the connector with Ctrl+C and run it again.",
+        "429":
+          "Too many incorrect attempts. Restart the connector to get a new code.",
+        "401": "Incorrect code. Check the eight digits in PowerShell.",
+      };
       warn(
-        e instanceof Error && e.message === "403"
-          ? "Code incorrect, used or expired. Restart the connector for a fresh code."
-          : "Open the preview in a separate Edge or Chrome tab on the connector PC and allow local network access. Check that the connector is running.",
+        messages[reason] ??
+          "This tab could not reach the connector. Keep PowerShell running. Open TikControl directly in Edge or Chrome on the same PC and allow Local network access in site permissions.",
       );
     } finally {
+      setPairing(false);
       wait(false);
     }
   }
@@ -198,6 +217,7 @@ export function useRouterStatus() {
     pair,
     download,
     disconnect,
+    pairing,
     paired: !!token,
     live: token
       ? lost || !router
@@ -215,6 +235,17 @@ export function Monitor({
 }) {
   const { router, state, error, busy, send } = status;
   const s = router?.snapshot;
+  const [digits, edit] = useState("");
+  const [page, setPage] = useState("");
+  useEffect(() => {
+    setPage(location.origin);
+  }, []);
+  useEffect(() => {
+    if (status.paired) edit("");
+  }, [status.paired]);
+  const feedback = useCallback((el: HTMLParagraphElement | null) => {
+    if (el) el.scrollIntoView({ block: "nearest" });
+  }, []);
   return (
     <div className="monitor">
       <div className="service">
@@ -267,12 +298,15 @@ export function Monitor({
             Enter your router password only on your PC. Leave the terminal open.
           </p>
           <h3>4 · Pair this tab</h3>
+          <p>
+            Keep PowerShell open on this PC. Enter the code, then click Pair or
+            press Enter. Allow local network access when prompted.
+          </p>
           <form
+            noValidate
             onSubmit={(e) => {
               e.preventDefault();
-              void status.pair(
-                String(new FormData(e.currentTarget).get("code")),
-              );
+              void status.pair(digits);
             }}
           >
             <label>
@@ -281,19 +315,48 @@ export function Monitor({
                 name="code"
                 inputMode="numeric"
                 autoComplete="off"
-                required
-                pattern="[0-9]{8}"
-                maxLength={8}
+                value={digits}
+                disabled={busy}
+                onChange={(e) => edit(e.target.value.replace(/[\s-]/g, ""))}
                 placeholder="Enter pairing code"
               />
             </label>
-            <button className="refresh" disabled={busy}>
-              Pair and test connection
+            {error && (
+              <p className="pairNote" role="alert" ref={feedback} key={error}>
+                {error}
+              </p>
+            )}
+            <button
+              type="submit"
+              className="refresh"
+              disabled={busy}
+              aria-busy={status.pairing}
+            >
+              {status.pairing
+                ? "Connecting to this PC…"
+                : "Pair and test connection"}
             </button>
+            <p role="status" aria-live="polite">
+              {status.pairing
+                ? "Waiting for the local connector (up to 15 seconds)…"
+                : /^\d{8}$/.test(digits)
+                  ? "8 digits entered. Click Pair and test connection."
+                  : digits.length + " of 8 digits"}
+            </p>
           </form>
+          {page && (
+            <a
+              className="openLocal"
+              target="_blank"
+              rel="noopener noreferrer"
+              href={page}
+            >
+              Open TikControl in a separate tab ↗
+            </a>
+          )}
           <p>
-            Allow local network access if prompted. Readings stay in this tab.
-            Restart the connector to pair after a reload.
+            Readings stay in this tab. Restart the connector to pair after a
+            reload.
           </p>
           {router.problem && (
             <details>
@@ -312,15 +375,18 @@ export function Monitor({
       )}
       {status.paired && (
         <>
-          <p>
-            {router?.problem || "Paired on this PC · Updates every 16 seconds"}
+          <p role="status" className="pairNote" ref={feedback} key={state}>
+            {router?.problem ||
+              (status.live
+                ? "Connected · Live readings every 16 seconds"
+                : "Paired · Loading router readings…")}
           </p>
           <button className="mode" onClick={status.disconnect}>
             Disconnect local connector
           </button>
         </>
       )}
-      {error && <p role="alert">{error}</p>}
+      {!router && error && <p role="alert">{error}</p>}
       {s && (
         <>
           <p>

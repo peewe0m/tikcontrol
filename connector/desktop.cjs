@@ -67,7 +67,8 @@ function createBridge(site, code, first, read) {
   let token = "",
     attempts = 0,
     last = first,
-    pending;
+    pending,
+    sent = false;
   return http.createServer(async (req, res) => {
     const finish = (status, data = {}) => {
       res.writeHead(status, {
@@ -85,14 +86,19 @@ function createBridge(site, code, first, read) {
     if (req.method === "OPTIONS") return finish(200);
     const proof = req.headers["x-tik-local"];
     if (req.method === "POST" && req.url === "/pair") {
-      if (
-        !code ||
-        token ||
-        Date.now() > expiry ||
-        ++attempts > 5 ||
-        proof !== code
-      )
-        return finish(403);
+      if (!code || token) return finish(409);
+      if (Date.now() > expiry) {
+        console.log("Pairing code expired. Restart the connector.");
+        return finish(410);
+      }
+      if (++attempts > 5) return finish(429);
+      if (proof !== code) {
+        console.log("Pairing code did not match.");
+        return finish(401);
+      }
+      console.log(
+        "Pairing accepted. Waiting for the dashboard to request readings.",
+      );
       token = crypto.randomBytes(32).toString("hex");
       return finish(200, { token });
     }
@@ -111,6 +117,10 @@ function createBridge(site, code, first, read) {
           .then((next) => (last = next))
           .finally(() => (pending = undefined));
         await pending;
+      }
+      if (!sent) {
+        console.log("Dashboard connected. Sending router readings.");
+        sent = true;
       }
       return finish(200, last);
     } catch {
