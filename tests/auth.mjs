@@ -56,6 +56,26 @@ test("isolated owner lifecycle", async (t) => {
   const cookie = created.headers.get("set-cookie").split(";")[0];
   assert.match(created.headers.get("set-cookie"), /HttpOnly/);
   assert.equal((await post()).status, 409);
+  const register = (data) =>
+    fetch(base + "router", {
+      method: "POST",
+      headers: {
+        origin: "http://localhost:3000",
+        cookie,
+        "x-tikcontrol": "1",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(data),
+    });
+  assert.equal((await fetch(base + "router")).status, 401);
+  assert.equal((await register({ name: "Lab", host: "invalid" })).status, 400);
+  assert.equal((await register({ name: "Lab" })).status, 201);
+  assert.equal((await register({ name: "Other" })).status, 409);
+  const status = await (
+    await fetch(base + "router", { headers: { cookie } })
+  ).json();
+  assert.equal(status.router.name, "Lab");
+  assert.equal(status.stale, true);
   await db.heartbeat.create({ data: { id: "worker" } });
   assert.equal((await health(cookie)).status, 200);
   assert.equal((await post("auth/logout", cookie)).status, 201);
@@ -69,5 +89,5 @@ test("isolated owner lifecycle", async (t) => {
   assert.equal((await health(second)).status, 200);
   await db.session.updateMany({ data: { expiresAt: new Date(0) } });
   assert.equal((await health(second)).status, 401);
-  assert.equal(await db.event.count(), 4);
+  assert.equal(await db.event.count(), 5);
 });

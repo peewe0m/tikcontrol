@@ -647,3 +647,37 @@ dialog {
     display: none;
   }
 }
+.monitor form {
+  background: none;
+  padding: 0;
+  border: none;
+  width: 100%;
+  box-shadow: none;
+}
+.monitor input {
+  margin-top: 10px;
+  padding: 12px;
+  border: var(--border);
+  border-radius: 9px;
+  background: #19193b;
+}
+.monitor label,
+.monitor form p {
+  color: var(--muted);
+}
+.monitor summary {
+  cursor: pointer;
+  margin-top: 18px;
+  color: var(--muted);
+}
+.monitor .line {
+  padding: 9px 0;
+  border-bottom: var(--border);
+}
+.monitor {
+  overflow-wrap: anywhere;
+}
+dialog:has(.monitor) {
+  width: min(92vw, 500px);
+  max-width: 92vw;
+}

@@ -1,3 +1,4 @@
+import { RouterController } from "./router";
 import "dotenv/config";
 import "reflect-metadata";
 import {
@@ -27,7 +28,7 @@ class HealthController {
     return { database: true, worker: true };
   }
 }
-@Module({ controllers: [HealthController, Auth] })
+@Module({ controllers: [HealthController, Auth, RouterController] })
 class ApiModule {}
 async function start() {
   const app = await NestFactory.create(ApiModule);

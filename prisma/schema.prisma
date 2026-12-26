@@ -16,6 +16,11 @@ model Organization {
 }
 
 model Router {
+  snapshot       Json?
+  observedAt     DateTime?
+  nextPoll       DateTime     @default(now())
+  problem        String?
+  failures       Int          @default(0)
   id             String       @id @default(uuid()) @db.Uuid
   organizationId String       @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id])

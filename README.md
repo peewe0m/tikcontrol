@@ -2,7 +2,7 @@
 
 A development dashboard for JuanFi hotspot operators. The first deployment targets one MikroTik RB4011 and one owner. The existing portal and vending devices continue operating independently.
 
-**Phase 3 · Owner access.** Keep the app private. The first visitor can create the single owner account. Use a unique development password (12–128 characters) and store it in a password manager. There is no email recovery or MFA yet. Sessions last eight hours. Owner account shows the last 15 authentication events and a sign-out control. Settings changes the browser theme. Router and payment integrations remain disconnected.
+**Phase 4 · Read-only monitoring.** See [router setup](docs/monitoring.md). Keep the app private. The first visitor can create the single owner account. Use a unique development password (12–128 characters) and store it in a password manager. There is no email recovery or MFA yet. Sessions last eight hours. Owner account shows the last 15 authentication events and a sign-out control. Settings changes the browser theme. Router polling requires private worker settings. Payment integration remains disconnected.
 
 - [Development sequence and release checks](ROADMAP.md)
 - [JuanFi compatibility and sales evidence](docs/juanfi.md)

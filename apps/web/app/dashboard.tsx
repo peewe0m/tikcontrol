@@ -1,4 +1,5 @@
 "use client";
+import { Monitor, useRouterStatus } from "./monitor";
 import { UserRound, LogOut } from "lucide-react";
 import type { Account } from "./page";
 import { Theme } from "./theme";
@@ -250,9 +251,12 @@ export function Overview({
     return () => clearInterval(timer);
   }, [check]);
   const [demo, show] = useState(process.env.NODE_ENV === "development");
+  const status = useRouterStatus();
+  const live = status.live;
   const [menu, toggle] = useState(false);
   const [hidden, collapse] = useState(false);
   const [panel, open] = useState(-1);
+  const monitoring = [1, 2, 5, 6].includes(panel);
   const [query, search] = useState("");
   function go(i: number) {
     search("");
@@ -380,8 +384,22 @@ export function Overview({
                   <Icon />
                   {name}
                 </span>
-                <strong>{demo ? value : "—"}</strong>
-                <small>{demo ? caption : "Not connected"}</small>
+                <strong>
+                  {demo
+                    ? value
+                    : live && i === 1
+                      ? live.active
+                      : live && i === 3
+                        ? live.cpu + "%"
+                        : "—"}
+                </strong>
+                <small>
+                  {demo
+                    ? caption
+                    : i === 1 || i === 3
+                      ? status.state
+                      : "Not connected"}
+                </small>
                 {demo && (
                   <em
                     style={{
@@ -397,7 +415,14 @@ export function Overview({
           </div>
           <div className="body">
             <div>
-              <Traffic demo={demo} />
+              {demo ? (
+                <Traffic demo />
+              ) : (
+                <section>
+                  <h2>MikroTik monitoring</h2>
+                  <Monitor status={status} />
+                </section>
+              )}
               <div className="pair">
                 {[Router, ReceiptText].map((Icon, i) => (
                   <button
@@ -408,7 +433,7 @@ export function Overview({
                     <Icon />
                     <div>
                       {i ? "JuanFi sales" : "MikroTik router"}
-                      <small>Not connected</small>
+                      <small>{i ? "Not connected" : status.state}</small>
                     </div>
                     <ChevronRight />
                   </button>
@@ -463,14 +488,18 @@ export function Overview({
               <X />
             </button>
           </div>
-          <p>
-            {panel === 9
-              ? account.email
-              : features[panel]?.[2] ||
-                (ready
-                  ? "All local services are online."
-                  : "Check the system health panel for service status.")}
-          </p>
+          {monitoring ? (
+            <Monitor status={status} />
+          ) : (
+            <p>
+              {panel === 9
+                ? account.email
+                : features[panel]?.[2] ||
+                  (ready
+                    ? "All local services are online."
+                    : "Check the system health panel for service status.")}
+            </p>
+          )}
           {panel === 9 && (
             <>
               <button className="refresh" onClick={logout}>

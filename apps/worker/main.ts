@@ -14,3 +14,14 @@ async function beat() {
   setTimeout(beat, 5000);
 }
 void beat();
+
+import { poll } from "./router";
+async function monitor() {
+  try {
+    await poll(db);
+  } catch {
+    console.error("Router polling unavailable.");
+  }
+  setTimeout(monitor, 3000);
+}
+void monitor();

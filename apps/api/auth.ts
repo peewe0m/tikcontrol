@@ -53,7 +53,7 @@ export async function current(req: IncomingMessage) {
     where: { digest: digest(token), expiresAt: { gt: new Date() } },
   });
 }
-function mutation(req: IncomingMessage) {
+export function mutation(req: IncomingMessage) {
   const origin = req.headers.origin;
   const allowed = ["http://localhost:3000", "http://127.0.0.1:3000"];
   if (process.env.CODEX_PREVIEW_HOST)

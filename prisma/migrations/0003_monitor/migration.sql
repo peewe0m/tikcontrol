@@ -1,0 +1,7 @@
+-- AlterTable
+ALTER TABLE "Router" ADD COLUMN     "failures" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN     "nextPoll" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ADD COLUMN     "observedAt" TIMESTAMP(3),
+ADD COLUMN     "problem" TEXT,
+ADD COLUMN     "snapshot" JSONB;
+
