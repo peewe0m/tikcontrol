@@ -1,5 +1,5 @@
 import "./style.css";
-export const metadata = { title: "TikControl · System overview" };
+export const metadata = { title: "TikControl · Dashboard" };
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">

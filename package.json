@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "dependencies": {
+    "@fontsource-variable/outfit": "^6.0.0",
     "@nestjs/common": "^11.2.15",
     "@nestjs/core": "^11.2.15",
     "@nestjs/platform-express": "^11.2.15",
@@ -30,6 +31,7 @@
     "build": "tsc && next build apps/web --webpack",
     "dev": "tsc && concurrently -k \"node dist/api/main.js\" \"node dist/worker/main.js\" \"next dev apps/web --webpack -H 127.0.0.1\"",
     "start": "concurrently -k \"node dist/api/main.js\" \"node dist/worker/main.js\" \"next start apps/web -H 127.0.0.1\"",
-    "test": "node --test tests/*.mjs"
+    "test": "node --test tests/*.mjs",
+    "preview": "docker compose up -d --wait && tsc && concurrently -k \"node dist/api/main.js\" \"node dist/worker/main.js\" \"next dev apps/web --webpack -H 0.0.0.0 -p 3000\""
   }
 }
