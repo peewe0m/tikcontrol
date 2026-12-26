@@ -1,0 +1,12 @@
+.env*
+!.env.example
+*.bin
+*.rar
+*.backup
+*.rsc
+*.key
+*.pem
+backups/
+attachments/
+node_modules/
+.next/
