@@ -39,3 +39,9 @@ Download the updated connector in Sales reports. Stop the previous process with 
 The connector reads the router date, lists script names and requests the source of matching JF-Sales-<device>-State-V1 records only, excluding the Test record. It never executes scripts. Only parsed counter data and device labels are returned to the paired tab. No sales history is persisted. This custom 16-field format is not guaranteed on other installations.
 
 Each refresh replaces the snapshot. Totals cover discovered records only and are withheld for missing, unreadable or out-of-date records among those discovered. Unallocated amounts remain separate. These counters cannot establish individual payments, payment method or commercial license revenue. If access fails, keep the read-only role and check the collector format and permissions.
+
+## Phase 7 · Portal editor
+
+Extract a trusted hotspot archive locally and keep an untouched copy of the entire folder. Open Portal editor and choose a UTF-8 login.html or status.html with explicit head and body tags. Each import edits one page. The preview models the banner and plain-text buttons only. Uploaded code never runs in the editor. Original scripts remain executable in the exported page.
+
+Download the original before exporting. Verify the backup is saved, then place the export under its original name in a separate test copy of the hotspot folder. Keep all dependencies alongside it. Check mobile layout, login, coin insertion, voucher redemption, pause and resume on an isolated test hotspot. Restore by copying the original page back after stripping the .backup.txt suffix. Start each new edit from the original. No router files are changed by the editor.

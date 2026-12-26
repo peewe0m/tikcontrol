@@ -883,7 +883,8 @@ dialog:has(.sales) {
   width: min(94vw, 490px);
   max-width: 94vw;
 }
-.inventory input, .inventory select {
+.inventory input,
+.inventory select {
   box-sizing: border-box;
   width: 100%;
   margin: 6px 0 12px;
@@ -893,7 +894,109 @@ dialog:has(.sales) {
   background: #191938;
   color: white;
 }
-.inventory section {padding: 16px; border-radius: 14px;}
-.inventory summary {overflow-wrap:anywhere; padding: 6px 0;}
-.inventory summary small {display:block;}
-.inventory form {margin-top: 12px;}
+.inventory section {
+  padding: 16px;
+  border-radius: 14px;
+}
+.inventory summary {
+  overflow-wrap: anywhere;
+  padding: 6px 0;
+}
+.inventory summary small {
+  display: block;
+}
+.inventory form {
+  margin-top: 12px;
+}
+dialog:has(.portal) {
+  width: min(960px, 96vw);
+  max-width: 96vw;
+  max-height: 92dvh;
+  overflow: auto;
+}
+.portal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: 22px;
+  margin-top: 20px;
+}
+.portal .tools,
+.portal label {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  align-content: start;
+}
+.portal label {
+  font-size: 14px;
+}
+.portal input,
+.portal button {
+  border: var(--border);
+  border-radius: 10px;
+  background: #282556;
+  color: white;
+  padding: 10px;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+}
+.portal input[type="color"] {
+  height: 38px;
+  padding: 4px;
+}
+.portal button {
+  background: #6147de;
+  width: auto;
+  font-size: 13px;
+}
+.portal button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.portal .design {
+  min-width: 0;
+  position: sticky;
+  top: 0;
+  align-self: start;
+}
+.portal .mock {
+  margin: 16px auto;
+  padding: 24px 16px;
+  text-align: center;
+  border-radius: 18px;
+  color: white;
+  overflow-wrap: anywhere;
+  transition: max-width 0.25s;
+}
+.portal .mock img {
+  max-width: 140px;
+  max-height: 80px;
+}
+.portal .mock strong {
+  display: block;
+  font-size: 24px;
+}
+.portal .mock span {
+  display: block;
+  margin: 12px auto 0;
+  padding: 10px;
+  border-radius: 10px;
+}
+.portal .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.portal p {
+  font-size: 13px;
+  line-height: 1.5;
+}
+@media (max-width: 740px) {
+  .portal {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .portal .design {
+    position: static;
+  }
+}

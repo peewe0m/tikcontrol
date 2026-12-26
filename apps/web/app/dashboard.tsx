@@ -1,4 +1,5 @@
 "use client";
+import { Portal } from "./portal";
 import { Vendos } from "./vendos";
 import { Sales, useSales, peso } from "./sales";
 import { Monitor, useRouterStatus } from "./monitor";
@@ -65,6 +66,7 @@ const features = [
     "Settings",
     "Control the display of illustrative data on this dashboard.",
   ],
+  [Wifi, "Portal editor", "Customize your hotspot pages."],
 ] as const;
 const cards = [
   [Wallet, "Today's sales", "₱2,480", "of ₱3,000 goal", 83],
@@ -378,7 +380,7 @@ export function Overview({
           <button
             title="Notifications"
             aria-label="Notifications"
-            onClick={() => open(8)}
+            onClick={() => open(10)}
           >
             <Bell />
           </button>
@@ -532,7 +534,9 @@ export function Overview({
               <X />
             </button>
           </div>
-          {panel === 3 ? (
+          {panel === 8 ? (
+            <Portal />
+          ) : panel === 3 ? (
             <Vendos
               sales={sales}
               scope={JSON.stringify([
