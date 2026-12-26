@@ -1,4 +1,5 @@
 "use client";
+import { Vendos } from "./vendos";
 import { Sales, useSales, peso } from "./sales";
 import { Monitor, useRouterStatus } from "./monitor";
 import { UserRound, LogOut } from "lucide-react";
@@ -411,18 +412,20 @@ export function Overview({
               <button key={name} onClick={() => go([4, 2, 3, 5][i])}>
                 <span>
                   <Icon />
-                  {name}
+                  {i === 2 && !demo ? "Vendo records" : name}
                 </span>
                 <strong>
                   {demo
                     ? value
-                    : i === 0 && sales.current?.totals
-                      ? peso(sales.current.totals[0])
-                      : live && i === 1
-                        ? live.active
-                        : live && i === 3
-                          ? live.cpu + "%"
-                          : "—"}
+                    : i === 2
+                      ? (sales.current?.devices.length ?? "—")
+                      : i === 0 && sales.current?.totals
+                        ? peso(sales.current.totals[0])
+                        : live && i === 1
+                          ? live.active
+                          : live && i === 3
+                            ? live.cpu + "%"
+                            : "—"}
                 </strong>
                 <small>
                   {demo
@@ -431,7 +434,9 @@ export function Overview({
                       ? sales.label
                       : i === 1 || i === 3
                         ? status.state
-                        : "Not connected"}
+                        : sales.current
+                          ? "Discovered counters"
+                          : sales.label}
                 </small>
                 {demo && (
                   <em
@@ -527,7 +532,16 @@ export function Overview({
               <X />
             </button>
           </div>
-          {panel === 4 ? (
+          {panel === 3 ? (
+            <Vendos
+              sales={sales}
+              scope={JSON.stringify([
+                account.email,
+                status.router?.snapshot?.identity,
+              ])}
+              reports={() => go(4)}
+            />
+          ) : panel === 4 ? (
             <Sales sales={sales} status={status} setup={() => go(5)} />
           ) : monitoring ? (
             <Monitor status={status} />

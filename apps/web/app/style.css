@@ -883,3 +883,17 @@ dialog:has(.sales) {
   width: min(94vw, 490px);
   max-width: 94vw;
 }
+.inventory input, .inventory select {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 6px 0 12px;
+  padding: 12px;
+  border: var(--border);
+  border-radius: 10px;
+  background: #191938;
+  color: white;
+}
+.inventory section {padding: 16px; border-radius: 14px;}
+.inventory summary {overflow-wrap:anywhere; padding: 6px 0;}
+.inventory summary small {display:block;}
+.inventory form {margin-top: 12px;}
