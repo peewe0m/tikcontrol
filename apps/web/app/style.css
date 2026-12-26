@@ -803,3 +803,37 @@ dialog:has(.monitor) {
     min-width: 0;
   }
 }
+.routerSetup {
+  background: var(--panel);
+  border: var(--border);
+  border-radius: 14px;
+  width: 100%;
+  padding: 14px 18px;
+  margin-top: 18px;
+  text-align: left;
+}
+.routerSetup svg:first-child {
+  color: #968aff;
+}
+.routerSetup small {
+  display: block;
+  margin-top: 4px;
+}
+.routerSetup svg:last-child {
+  margin-left: auto;
+}
+.monitor .run {
+  display: block;
+  background: #181632;
+  padding: 14px;
+  border-radius: 10px;
+  color: #99ead8;
+  user-select: all;
+}
+.monitor h3 {
+  font-size: 16px;
+  margin: 22px 0 10px;
+}
+.monitor p {
+  line-height: 1.5;
+}

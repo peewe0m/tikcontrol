@@ -29,3 +29,13 @@ Compare identity, version, uptime, CPU and RAM with WinBox. Compare active sessi
 The worker uses fixed GET requests with six-second request timeouts. It schedules successful polls about 15 seconds apart and backs off to four minutes after repeated errors. Check the timestamp. Errors or readings older than 45 seconds mark data stale. Retry after correcting the connection. To stop monitoring, unset the worker connection variables and restart it.
 
 The automated tests use fixtures and isolated PostgreSQL records. Hardware compatibility, permissions, certificate trust and matching WinBox readings require a separate live check. No router writes, sales imports or historical traffic graphs are enabled by this adapter.
+
+## Windows connector for the private preview
+
+Use My workspace on the master account. Choose Add router for a new workspace or Continue router setup for an existing registration. Only one registration is supported. Open the dashboard in a separate Edge or Chrome tab on the same Windows PC as your router test. Download TikControl.cjs there. Each download is scoped to the dashboard origin.
+
+Run `node "$HOME\Downloads\TikControl.cjs"` from PowerShell. Check the displayed origin and confirm the private router address, port, read-only username and public CA path. Enter the password at the hidden prompt. After read-only checks succeed, enter the eight digits in the dashboard within five minutes. Allow browser access to the local network if prompted. The code expires after use or five incorrect attempts.
+
+The connector listens only on 127.0.0.1 port 47831 and checks browser origin and session. It sends metrics directly to that tab, without syncing to the server or other devices. Keep the console open. Disconnect before switching accounts and stop with Ctrl+C. Restart the connector after reloading the page. The separate server worker uses its own configuration and may remain disconnected.
+
+Developers should run `node connector/build.cjs` after editing the adapter or connector to refresh the downloadable file.

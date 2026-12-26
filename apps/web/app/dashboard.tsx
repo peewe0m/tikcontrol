@@ -255,6 +255,9 @@ export function Overview({
   const [demo, show] = useState(process.env.NODE_ENV === "development");
   const status = useRouterStatus();
   const live = status.live;
+  useEffect(() => {
+    if (status.paired) show(false);
+  }, [status.paired]);
   const [menu, toggle] = useState(false);
   const [hidden, collapse] = useState(false);
   const [panel, open] = useState(-1);
@@ -385,6 +388,22 @@ export function Overview({
             <h1>Dashboard</h1>
             {mode}
           </div>
+          <button className="routerSetup" onClick={() => go(5)}>
+            <Router />
+            <span>
+              {status.router === null
+                ? "Add router"
+                : status.router
+                  ? live
+                    ? "View router"
+                    : "Continue router setup"
+                  : "MikroTik router"}
+              <small>
+                {status.router?.name || "RouterOS 7"} · {status.state}
+              </small>
+            </span>
+            <ChevronRight />
+          </button>
           <div className="cards">
             {cards.map(([Icon, name, value, caption, n], i) => (
               <button key={name} onClick={() => go([4, 2, 3, 5][i])}>
@@ -428,7 +447,11 @@ export function Overview({
               ) : (
                 <section>
                   <h2>MikroTik monitoring</h2>
-                  <Monitor status={status} />
+                  {live ? (
+                    <Monitor status={status} />
+                  ) : (
+                    <p>Use router setup above to connect a local device.</p>
+                  )}
                 </section>
               )}
               <div className="pair">

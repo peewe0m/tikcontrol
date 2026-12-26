@@ -9,7 +9,7 @@ type Reader = (path: string) => Promise<Row[]>;
 export function privateIP(ip: string) {
   return isIPv4(ip) && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
 }
-async function transport(): Promise<Reader> {
+export async function transport(localPassword?: string): Promise<Reader> {
   const {
     ROUTER_IP: host = "",
     ROUTER_USER: user,
@@ -21,7 +21,7 @@ async function transport(): Promise<Reader> {
   if (
     !privateIP(host) ||
     !user ||
-    !file ||
+    (!file && !localPassword) ||
     !Number.isInteger(port) ||
     port < 1 ||
     port > 65535
@@ -29,7 +29,8 @@ async function transport(): Promise<Reader> {
     throw new Notice(
       "Private router connection is not configured on the worker.",
     );
-  const password = (await readFile(file, "utf8")).replace(/\r?\n$/, "");
+  const password =
+    localPassword ?? (await readFile(file!, "utf8")).replace(/\r?\n$/, "");
   if (!password) throw new Notice("Missing router secret.");
   const ca = ROUTER_CA_FILE ? await readFile(ROUTER_CA_FILE) : undefined;
   return (path) =>
@@ -69,7 +70,15 @@ async function transport(): Promise<Reader> {
           res.on("end", () => {
             try {
               const rows = JSON.parse(Buffer.concat(parts).toString());
-              if (!Array.isArray(rows)) throw new Error();
+              if (!Array.isArray(rows)) {
+                if (
+                  path.startsWith("system/") &&
+                  rows &&
+                  typeof rows === "object"
+                )
+                  return resolve([rows]);
+                throw new Error();
+              }
               resolve(rows);
             } catch {
               reject(new Notice("Unexpected RouterOS response."));

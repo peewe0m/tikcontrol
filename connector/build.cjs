@@ -1,0 +1,15 @@
+const fs = require("node:fs");
+const ts = require("typescript");
+const source = fs
+  .readFileSync("apps/worker/router.ts", "utf8")
+  .split("export async function poll(")[0];
+const adapter = ts.transpileModule(source, {
+  compilerOptions: {
+    target: ts.ScriptTarget.ES2022,
+    module: ts.ModuleKind.CommonJS,
+  },
+}).outputText;
+fs.writeFileSync(
+  "apps/web/public/tikcontrol-connector.txt",
+  adapter + "\n" + fs.readFileSync("connector/desktop.cjs", "utf8"),
+);
