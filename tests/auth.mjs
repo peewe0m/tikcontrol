@@ -120,6 +120,42 @@ test("isolated owner lifecycle", async (t) => {
   const approved = (await post()).headers.get("set-cookie").split(";")[0];
   assert.equal((await list(approved)).status, 403);
   assert.equal((await review(approved)).status, 403);
+  const send = (path, token, data) =>
+    fetch(base + path, {
+      method: "POST",
+      headers: {
+        cookie: token,
+        origin: "http://localhost:3000",
+        "x-tikcontrol": "1",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(data),
+    });
+  const manage = (action, data = {}) =>
+    send("commercial", second, { action, id: request.id, ...data });
+  const summary = async () =>
+    (await fetch(base + "commercial", { headers: { cookie: second } })).json();
+  assert.equal((await health(approved)).status, 403);
+  assert.equal(
+    (await send("commercial", approved, { action: "issue", id: request.id }))
+      .status,
+    403,
+  );
+  assert.equal((await manage("delete", { id: "primary" })).status, 400);
+  const { key } = await (await manage("issue")).json();
+  assert.ok(key.startsWith("TC-"));
+  assert.equal((await send("activate", approved, { key })).status, 201);
+  assert.equal((await send("activate", approved, { key })).status, 400);
+  assert.equal((await health(approved)).status, 200);
+  await send("presence", approved, {});
+  const payment = { amount: "250.50", reference: "TEST-01" };
+  assert.equal((await manage("payment", payment)).status, 201);
+  assert.equal((await manage("payment", payment)).status, 409);
+  const report = await summary();
+  assert.equal(report.total, 25050);
+  assert.equal(report.customers.length, 1);
+  assert.ok(report.customers[0].active && report.customers[0].signedIn);
+  assert.ok(!JSON.stringify(report).includes(key));
   assert.equal(
     (
       await (
@@ -136,6 +172,11 @@ test("isolated owner lifecycle", async (t) => {
     (await db.owner.findUnique({ where: { id: other.id } })).access,
     "REJECTED",
   );
+  assert.equal((await manage("revoke")).status, 201);
+  assert.equal((await health(approved)).status, 401);
+  assert.equal((await manage("delete")).status, 201);
+  assert.equal((await summary()).customers.length, 1);
+  assert.equal((await summary()).total, 25050);
   await db.session.updateMany({ data: { expiresAt: new Date(0) } });
   assert.equal((await health(second)).status, 401);
 });

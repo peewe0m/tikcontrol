@@ -215,9 +215,11 @@ function Traffic({ demo }: { demo: boolean }) {
 
 type Signal = boolean | null;
 export function Overview({
+  admin,
   account,
   logout,
 }: {
+  admin: () => void;
   account: Account;
   logout: () => void;
 }) {
@@ -299,9 +301,9 @@ export function Overview({
           </div>
         ))}
         {account.master && (
-          <button onClick={() => go(10)}>
+          <button onClick={admin}>
             <Users />
-            Registrations
+            Admin dashboard
           </button>
         )}
         <div className="foot">
@@ -486,21 +488,17 @@ export function Overview({
         >
           <div className="line">
             <h2>
-              {panel === 10
-                ? "Registrations"
-                : panel === 9
-                  ? account.master
-                    ? "Master admin"
-                    : "My account"
-                  : features[panel]?.[1] || "Notifications"}
+              {panel === 9
+                ? account.master
+                  ? "Master admin"
+                  : "My account"
+                : features[panel]?.[1] || "Notifications"}
             </h2>
             <button aria-label="Close" onClick={() => open(-1)}>
               <X />
             </button>
           </div>
-          {panel === 10 && account.master ? (
-            <Registrations />
-          ) : monitoring ? (
+          {monitoring ? (
             <Monitor status={status} />
           ) : (
             <p>
@@ -540,4 +538,3 @@ export function Overview({
 }
 
 import { api } from "./session";
-import { Registrations } from "./registrations";

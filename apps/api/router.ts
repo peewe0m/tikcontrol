@@ -10,11 +10,11 @@ import {
   ConflictException,
 } from "@nestjs/common";
 import type { IncomingMessage } from "node:http";
-import { current, db, mutation } from "./auth";
+import { licensed, db, mutation } from "./auth";
 import { Prisma } from "@prisma/client";
 
 async function owner(req: IncomingMessage) {
-  const auth = await current(req);
+  const auth = await licensed(req);
   if (!auth) throw new UnauthorizedException();
   return db.owner.findUniqueOrThrow({
     where: { id: auth.ownerId },

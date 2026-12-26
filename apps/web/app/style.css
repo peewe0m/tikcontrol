@@ -698,3 +698,108 @@ dialog:has(.monitor) {
 .requests .mode {
   color: white;
 }
+.commercial header .brand {
+  color: white;
+  margin-right: 0;
+}
+.commercial header small {
+  margin-right: auto;
+}
+.commercial article {
+  max-width: 1350px;
+}
+.commercial section {
+  margin-top: 25px;
+}
+.commercial .cards button {
+  cursor: default;
+  opacity: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.commercial .client {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) 100px auto;
+  gap: 14px;
+  border-top: var(--border);
+  padding: 20px 0;
+  overflow-wrap: anywhere;
+}
+.commercial .client:first-of-type,
+.commercial section > .line {
+  margin-bottom: 20px;
+}
+.client p {
+  margin: 6px 0 0;
+}
+.actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.commercial .delete {
+  color: #ffaab9;
+}
+.commercial .accept,
+.commercial .issue {
+  background: #6051df;
+  color: white;
+}
+.commercial .empty {
+  padding: 45px 0;
+  text-align: center;
+}
+.commercial form {
+  width: 100%;
+  background: transparent;
+  border: none;
+  padding: 0;
+  box-shadow: none;
+}
+.commercial dialog {
+  width: min(94vw, 420px);
+}
+.commercial code {
+  display: block;
+  padding: 15px;
+  background: #11122b;
+  color: #8efad0;
+  border-radius: 12px;
+  user-select: all;
+}
+.light .commercial header .brand,
+.light .commercial label,
+.light .commercial .alternate {
+  color: #483cb6;
+}
+.light .commercial form input {
+  color: #252645;
+}
+@media (max-width: 870px) {
+  .commercial .client {
+    grid-template-columns: 1fr auto;
+  }
+  .actions {
+    grid-column: 1/-1;
+  }
+  .commercial header small {
+    display: none;
+  }
+  .commercial header .brand {
+    margin-right: auto;
+    font-size: 18px;
+    gap: 6px;
+    padding: 0;
+  }
+  .commercial header button {
+    font-size: 13px;
+  }
+  .commercial .cards strong {
+    font-size: 19px;
+  }
+  .commercial .search {
+    width: auto;
+    min-width: 0;
+  }
+}

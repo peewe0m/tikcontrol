@@ -61,7 +61,7 @@ export async function current(req: IncomingMessage) {
   if (typeof token !== "string" || !token) return null;
   return db.session.findFirst({
     where: {
-      owner: { access: "APPROVED" },
+      owner: { access: "APPROVED", deletedAt: null },
       digest: digest(token),
       expiresAt: { gt: new Date() },
     },
@@ -94,6 +94,7 @@ export class Auth {
         where: { id: session.ownerId },
         select: {
           email: true,
+          activatedAt: true,
           events: {
             orderBy: { createdAt: "desc" },
             take: 15,
@@ -128,7 +129,7 @@ export class Auth {
   async registrations(@Req() req: IncomingMessage) {
     await this.master(req);
     return db.owner.findMany({
-      where: { id: { not: id } },
+      where: { id: { not: id }, deletedAt: null },
       orderBy: [{ access: "asc" }, { createdAt: "desc" }],
       select: { id: true, email: true, access: true, createdAt: true },
     });
@@ -150,7 +151,7 @@ export class Auth {
       throw new BadRequestException();
     await db.$transaction(async (tx) => {
       const result = await tx.owner.updateMany({
-        where: { id: target, access: "PENDING" },
+        where: { id: target, access: "PENDING", deletedAt: null },
         data: { access },
       });
       if (!result.count) throw new ConflictException();
@@ -219,6 +220,7 @@ export class Auth {
         });
         return { pending: true };
       }
+      if (owner?.deletedAt) throw new UnauthorizedException();
       if (!owner && !body.setup) throw new UnauthorizedException();
       if (
         owner &&
@@ -277,4 +279,21 @@ export class Auth {
       running--;
     }
   }
+}
+
+export async function licensed(req: IncomingMessage) {
+  const session = await current(req);
+  if (
+    session &&
+    session.ownerId !== id &&
+    !(await db.owner.count({
+      where: {
+        id: session.ownerId,
+        activatedAt: { not: null },
+        deletedAt: null,
+      },
+    }))
+  )
+    throw new ForbiddenException();
+  return session;
 }

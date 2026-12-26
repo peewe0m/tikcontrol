@@ -42,6 +42,11 @@ enum Access {
 }
 
 model Owner {
+  deletedAt      DateTime?
+  licenseHash    String?      @unique
+  issuedAt       DateTime?
+  activatedAt    DateTime?
+  payments       Payment[]
   access         Access       @default(PENDING)
   id             String       @id @default("primary")
   email          String       @unique
@@ -54,9 +59,10 @@ model Owner {
 }
 
 model Session {
-  digest    String   @id
+  seenAt    DateTime?
+  digest    String    @id
   ownerId   String
-  owner     Owner    @relation(fields: [ownerId], references: [id])
+  owner     Owner     @relation(fields: [ownerId], references: [id])
   expiresAt DateTime
 
   @@index([expiresAt])
@@ -70,4 +76,13 @@ model Event {
   createdAt DateTime @default(now())
 
   @@index([ownerId, createdAt])
+}
+
+model Payment {
+  id        String   @id @default(uuid()) @db.Uuid
+  ownerId   String
+  owner     Owner    @relation(fields: [ownerId], references: [id])
+  reference String   @unique
+  cents     Int
+  createdAt DateTime @default(now())
 }

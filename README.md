@@ -26,8 +26,16 @@ Setup generates a private .env once, starts PostgreSQL on loopback port 5433, ge
 
 The authenticated Next.js dashboard requests GET /api/v1/health to NestJS on loopback port 4000. A worker updates one database row every five seconds. Missing or older than 20 seconds returns HTTP 503. The dashboard polls every 15 seconds. Anonymous health requests return 401. The test suite creates a disposable PostgreSQL schema locally and uses port 4197. Run it only on a development machine. No customer or router data is seeded. Tenant authorization, job processing and router integration are future phases.
 
-## Commercial registration preview
+## Master admin and customer licensing
 
-The existing primary owner is the sole master admin. On a fresh database, complete initial setup privately before allowing other visitors. Additional registrations always start pending. Sign in as master admin, open Registrations and verify applicants independently before approving or rejecting. Each applicant gets a separate organization. Decisions are final in this interface. No email verification, licensing, billing or customer router polling is enabled. The single monitoring worker remains assigned to the primary organization.
+The primary owner opens the commercial dashboard. My workspace returns to the owner's router view. Refresh the page after deploying changes. On new installations complete primary setup privately before enabling other visitors.
 
-To test, use separate browser profiles for the admin and a new email. The Cloud preview uses partitioned secure cookies and can fall back to a tab-memory session if the embedded browser blocks cookies. Reloading may then require another sign-in. Local deployments use HTTP-only session cookies. Do not expose this development setup to the public.
+1. Register with a separate email in another browser profile. Confirm ownership independently before accepting the application.
+2. Select Accept, then Generate key. Copy the key immediately and deliver it privately. Generating a replacement invalidates the previous unused code.
+3. After approval the customer can sign in and activate with the account-bound key. This includes customers approved before this migration. Full customer access lasts until revoked. Master admin privileges are never granted by a key.
+4. Record each received payment once using PHP and a unique receipt reference. Total sales is the sum of manual receipts including those for removed registrations. No payment collection, refunds, subscriptions or JuanFi machine revenue are included.
+5. Revoke ends customer sessions and invalidates access. Delete removes the registration from the list, anonymizes its login and ends sessions. Organization data, payment and audit history are retained.
+
+Signed in counts customers with at least one valid session, including those awaiting activation. Active now counts those with a visible tab reporting in the last five minutes and a valid session. This measures browser presence, not actual interaction. The dashboard refreshes every 30 seconds. The router worker is still assigned to the primary organization only.
+
+Cloud preview supports a tab-memory session when embedded cookies are blocked. You may need to sign in again after a refresh. Keep the development preview private.

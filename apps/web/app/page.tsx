@@ -9,9 +9,11 @@ import {
   EyeOff,
 } from "lucide-react";
 import { api, usePreviewToken } from "./session";
+import { Admin, Activation } from "./registrations";
 import { Overview } from "./dashboard";
 export type Account = {
   master: boolean;
+  activatedAt: string | null;
   email: string;
   events: { createdAt: string; action: string }[];
 };
@@ -64,7 +66,40 @@ export default function Home() {
       alert("Sign-out failed. Check connectivity and try again.");
     }
   }
-  if (account) return <Overview account={account} logout={logout} />;
+  const [personal, switchView] = useState(false);
+  useEffect(() => {
+    if (!account || account.master) return;
+    const ping = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const r = await api("presence", {
+          method: "POST",
+          headers,
+          body: "{}",
+        });
+        if (r.status === 401) location.reload();
+      } catch {}
+    };
+    void ping();
+    const timer = setInterval(ping, 60000);
+    document.addEventListener("visibilitychange", ping);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", ping);
+    };
+  }, [account?.email, account?.master]);
+  if (account?.master && !personal)
+    return <Admin workspace={() => switchView(true)} logout={logout} />;
+  if (account && !account.master && !account.activatedAt)
+    return <Activation logout={logout} done={load} />;
+  if (account)
+    return (
+      <Overview
+        admin={() => switchView(false)}
+        account={account}
+        logout={logout}
+      />
+    );
   return (
     <div className="access">
       <form

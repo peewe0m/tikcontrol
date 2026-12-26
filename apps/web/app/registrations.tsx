@@ -1,91 +1,412 @@
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
+import {
+  Layers,
+  Wallet,
+  Users,
+  Activity,
+  KeyRound,
+  LogOut,
+  RefreshCw,
+  Search,
+  ArrowRight,
+} from "lucide-react";
 import { api } from "./session";
 type Row = {
   id: string;
   email: string;
+  access: string;
+  activatedAt: string | null;
+  issuedAt: string | null;
+  active: boolean;
+  signedIn: boolean;
+  lastLogin: string | null;
   createdAt: string;
-  access: "PENDING" | "APPROVED" | "REJECTED";
 };
-export function Registrations() {
-  const [rows, set] = useState<Row[]>();
+type Summary = { total: number; count: number; customers: Row[] };
+const post = (path: string, body: object) =>
+  api(path, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-tikcontrol": "1" },
+    body: JSON.stringify(body),
+  });
+export function Activation({
+  logout,
+  done,
+}: {
+  logout: () => void;
+  done: () => void;
+}) {
+  const [error, warn] = useState("");
+  return (
+    <div className="access">
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          try {
+            const key = String(new FormData(e.currentTarget).get("key"))
+              .trim()
+              .toUpperCase();
+            const response = await post("activate", { key });
+            if (response.ok) done();
+            else
+              warn(
+                "Check your key. It must be unused and issued to this account.",
+              );
+          } catch {
+            warn("Connection interrupted. Try again.");
+          }
+        }}
+      >
+        <div className="brand">
+          <Layers />
+          TikControl
+        </div>
+        <h1>Activate full access</h1>
+        <p>
+          Your account is approved. Enter the key from your master admin to
+          unlock your workspace.
+        </p>
+        <label>
+          License key
+          <span>
+            <KeyRound />
+            <input name="key" required placeholder="TC-…" autoComplete="off" />
+          </span>
+        </label>
+        {error && <p role="alert">{error}</p>}
+        <button className="refresh">
+          Activate
+          <ArrowRight />
+        </button>
+        <button className="alternate" type="button" onClick={logout}>
+          Sign out
+        </button>
+      </form>
+    </div>
+  );
+}
+export function Admin({
+  logout,
+  workspace,
+}: {
+  logout: () => void;
+  workspace: () => void;
+}) {
+  const [data, set] = useState<Summary>();
+  const [search, query] = useState("");
+  const [filter, choose] = useState("All");
   const [error, warn] = useState("");
   const [busy, wait] = useState(false);
+  const [dialog, show] = useState<{ row: Row; action: string; key?: string }>();
+  const [message, report] = useState("");
   async function refresh() {
     try {
-      const r = await api("auth/registrations");
+      const r = await api("commercial");
+      if (r.status === 403) {
+        location.reload();
+        return;
+      }
       if (!r.ok) throw Error();
       set(await r.json());
       warn("");
     } catch {
-      warn("Unable to load registrations. Please refresh.");
+      warn("Unable to refresh customer data. Please retry.");
     }
   }
   useEffect(() => {
     void refresh();
+    const timer = setInterval(refresh, 30000);
+    return () => clearInterval(timer);
   }, []);
-  async function decide(row: Row, access: string) {
-    if (
-      !confirm(
-        (access === "APPROVED" ? "Approve " : "Reject ") + row.email + "?",
-      )
-    )
-      return;
-    wait(true);
-    try {
-      const r = await api("auth/review", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-tikcontrol": "1" },
-        body: JSON.stringify({ id: row.id, access }),
-      });
-      if (!r.ok) throw Error();
-      await refresh();
-    } catch {
-      warn("Could not save the decision. Refresh and check the request.");
-    } finally {
-      wait(false);
-    }
+  const rows = data?.customers ?? [];
+  const stats = [
+    [
+      Wallet,
+      "Total sales",
+      new Intl.NumberFormat("en-PH", {
+        style: "currency",
+        currency: "PHP",
+      }).format((data?.total ?? 0) / 100),
+      (data?.count ?? 0) + " recorded payments",
+    ],
+    [
+      Users,
+      "Signed in",
+      rows.filter((r) => r.signedIn).length,
+      "Unexpired sessions",
+    ],
+    [
+      Activity,
+      "Active now",
+      rows.filter((r) => r.active).length,
+      "Visible in last 5 min",
+    ],
+    [
+      KeyRound,
+      "Full access",
+      rows.filter((r) => r.activatedAt).length,
+      "Activated customers",
+    ],
+  ] as const;
+  const view = rows.filter(
+    (r) =>
+      r.email.toLowerCase().includes(search.toLowerCase()) &&
+      (filter === "All" || r.access === filter),
+  );
+  const labels: Record<string, string> = {
+    accept: "Accept registration",
+    delete: "Delete registration",
+    issue: "Generate full-access key",
+    revoke: "Revoke full access",
+    payment: "Record payment",
+  };
+  function action(row: Row, name: string, label: string) {
+    return (
+      <button
+        className={"mode " + name}
+        onClick={() => {
+          report("");
+          show({ row, action: name });
+        }}
+      >
+        {label}
+      </button>
+    );
   }
   return (
-    <div className="requests">
-      <p>
-        Master admin ·{" "}
-        {rows?.filter((r) => r.access === "PENDING").length ?? "…"} pending
-      </p>
-      <p>
-        Verify each email with the applicant before approving. Email ownership
-        is not checked automatically.
-      </p>
-      {error && <p role="alert">{error}</p>}
-      {rows?.length === 0 && <p>No registrations yet.</p>}
-      {rows?.map((row) => (
-        <section key={row.id}>
-          <b>{row.email}</b>
+    <div className="commercial">
+      <header>
+        <div className="brand">
+          <Layers />
+          TikControl
+        </div>
+        <small>Master admin</small>
+        <button onClick={workspace}>My workspace</button>
+        <button onClick={logout} aria-label="Sign out">
+          <LogOut />
+        </button>
+      </header>
+      <article>
+        <div className="line">
+          <h1>Commercial overview</h1>
+          <button
+            className="mode"
+            aria-label="Refresh overview"
+            onClick={refresh}
+          >
+            <RefreshCw />
+          </button>
+        </div>
+        {error && <p role="alert">{error}</p>}
+        <div className="cards">
+          {stats.map(([Icon, title, value, hint]) => (
+            <button disabled key={title}>
+              <span>
+                <Icon />
+                {title}
+              </span>
+              <strong>{data ? value : "—"}</strong>
+              <small>{hint}</small>
+            </button>
+          ))}
+        </div>
+        <section>
+          <div className="line">
+            <h2>Registrations · {rows.length}</h2>
+            <small>
+              {rows.filter((r) => r.access === "PENDING").length} pending
+            </small>
+          </div>
           <p>
-            {new Date(row.createdAt).toLocaleDateString()} · {row.access}
+            Verify the applicant’s email independently before accepting. Record
+            only payments already received.
           </p>
-          {row.access === "PENDING" && (
-            <div className="line">
-              <button
-                disabled={busy}
-                className="mode"
-                onClick={() => decide(row, "REJECTED")}
-              >
-                Reject
-              </button>
-              <button
-                disabled={busy}
-                className="mode active"
-                onClick={() => decide(row, "APPROVED")}
-              >
-                Approve
-              </button>
+          <div className="line">
+            <div className="search">
+              <Search />
+              <input
+                aria-label="Search customers"
+                value={search}
+                onChange={(e) => query(e.target.value)}
+                placeholder="Search by email"
+              />
             </div>
+            <select
+              aria-label="Registration status"
+              value={filter}
+              onChange={(e) => choose(e.target.value)}
+            >
+              {["All", "PENDING", "APPROVED", "REJECTED"].map((f) => (
+                <option key={f}>{f}</option>
+              ))}
+            </select>
+          </div>
+          {data && !view.length && (
+            <p className="empty">
+              {rows.length
+                ? "No matching accounts"
+                : "New registrations will appear here."}
+            </p>
           )}
+          {view.map((row) => (
+            <div className="client" key={row.id}>
+              <div>
+                <b>{row.email}</b>
+                <p>
+                  Registered {new Date(row.createdAt).toLocaleDateString()} ·{" "}
+                  {row.active
+                    ? "Active now"
+                    : row.signedIn
+                      ? "Signed in"
+                      : row.lastLogin
+                        ? "Last login " +
+                          new Date(row.lastLogin).toLocaleString()
+                        : "No sign-ins"}
+                </p>
+              </div>
+              <small>
+                {row.activatedAt
+                  ? "Full access"
+                  : row.issuedAt
+                    ? "Key issued"
+                    : row.access}
+              </small>
+              <div className="actions">
+                {row.access === "PENDING" && action(row, "accept", "Accept")}
+                {row.access === "APPROVED" && (
+                  <>
+                    {!row.activatedAt &&
+                      action(
+                        row,
+                        "issue",
+                        row.issuedAt ? "Replace key" : "Generate key",
+                      )}
+                    {row.issuedAt && action(row, "revoke", "Revoke")}
+                    {action(row, "payment", "Record payment")}
+                  </>
+                )}
+                {action(row, "delete", "Delete")}
+              </div>
+            </div>
+          ))}
         </section>
-      ))}
-      <button className="refresh" disabled={busy} onClick={refresh}>
-        Refresh requests
-      </button>
+      </article>
+      {dialog && (
+        <dialog
+          ref={(el) => {
+            if (el && !el.open) el.showModal();
+          }}
+          onCancel={() => show(undefined)}
+        >
+          <h2>{dialog.key ? "Copy this key now" : labels[dialog.action]}</h2>
+          <p>{dialog.row.email}</p>
+          {dialog.key ? (
+            <>
+              <p>Shown once. Send it privately to this customer.</p>
+              <code>{dialog.key}</code>
+              <button
+                className="refresh"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(dialog.key!);
+                    report("Copied");
+                  } catch {
+                    report("Select the key and copy it manually.");
+                  }
+                }}
+              >
+                Copy key
+              </button>
+            </>
+          ) : (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                wait(true);
+                report("");
+                const fields = Object.fromEntries(
+                  new FormData(e.currentTarget),
+                );
+                try {
+                  const { row, action } = dialog;
+                  const result = await (action === "accept"
+                    ? post("auth/review", { id: row.id, access: "APPROVED" })
+                    : post("commercial", { id: row.id, action, ...fields }));
+                  if (!result.ok) {
+                    report(
+                      result.status === 409
+                        ? "Duplicate reference or account changed. Refresh and check."
+                        : "Unable to save. Check your entries.",
+                    );
+                    return;
+                  }
+                  const output = await result.json();
+                  show(output.key ? { ...dialog, key: output.key } : undefined);
+                  await refresh();
+                } catch {
+                  report("Check the customer status before retrying.");
+                } finally {
+                  wait(false);
+                }
+              }}
+            >
+              {dialog.action === "payment" ? (
+                <>
+                  <label>
+                    Amount received (PHP)
+                    <span>
+                      <input
+                        required
+                        name="amount"
+                        type="number"
+                        min="0.01"
+                        max="9999999.99"
+                        step="0.01"
+                      />
+                    </span>
+                  </label>
+                  <label>
+                    Unique receipt reference
+                    <span>
+                      <input
+                        required
+                        name="reference"
+                        pattern="[a-zA-Z0-9._\-]{3,80}"
+                        placeholder="Receipt ID"
+                      />
+                    </span>
+                  </label>
+                </>
+              ) : (
+                <p>
+                  {
+                    {
+                      accept:
+                        "The customer can sign in and enter a license key.",
+                      delete:
+                        "Remove this registration and end all sessions? Payment and audit records will be retained. This cannot be undone.",
+                      issue:
+                        "This one-time key unlocks all available customer features until revoked. Any unused key will stop working.",
+                      revoke: "End all sessions and invalidate the license?",
+                    }[dialog.action]
+                  }
+                </p>
+              )}
+              <button className="refresh" disabled={busy}>
+                {labels[dialog.action]}
+              </button>
+            </form>
+          )}
+          {message && <p role="status">{message}</p>}
+          <button
+            disabled={busy}
+            className="alternate"
+            onClick={() => show(undefined)}
+          >
+            {dialog.key ? "Done" : "Cancel"}
+          </button>
+        </dialog>
+      )}
     </div>
   );
 }

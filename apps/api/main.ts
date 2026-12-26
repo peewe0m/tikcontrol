@@ -1,3 +1,4 @@
+import { Commercial } from "./commercial";
 import { RouterController } from "./router";
 import "dotenv/config";
 import "reflect-metadata";
@@ -8,7 +9,7 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
-import { db, current, Auth } from "./auth";
+import { db, licensed, Auth } from "./auth";
 import { Req, UnauthorizedException, Header } from "@nestjs/common";
 import type { IncomingMessage } from "node:http";
 @Controller("api/v1")
@@ -16,7 +17,7 @@ class HealthController {
   @Get("health")
   @Header("Cache-Control", "no-store")
   async health(@Req() req: IncomingMessage) {
-    if (!(await current(req))) throw new UnauthorizedException();
+    if (!(await licensed(req))) throw new UnauthorizedException();
     let beat;
     try {
       beat = await db.heartbeat.findUnique({ where: { id: "worker" } });
@@ -28,7 +29,7 @@ class HealthController {
     return { database: true, worker: true };
   }
 }
-@Module({ controllers: [HealthController, Auth, RouterController] })
+@Module({ controllers: [HealthController, Auth, RouterController, Commercial] })
 class ApiModule {}
 async function start() {
   const app = await NestFactory.create(ApiModule);
