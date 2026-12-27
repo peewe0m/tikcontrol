@@ -148,6 +148,7 @@ export default function Home() {
               body: JSON.stringify({
                 email: fields.get("email"),
                 password: fields.get("password"),
+                otp: fields.get("otp"),
                 setupCode: setup ? fields.get("setupCode") : undefined,
                 setup,
                 register,
@@ -267,6 +268,21 @@ export default function Home() {
                 </button>
               </span>
             </label>
+            {!creating && (
+              <label>
+                Authenticator code (if enabled)
+                <span>
+                  <LockKeyhole />
+                  <input
+                    name="otp"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="[0-9]{6}"
+                    placeholder="6 digits"
+                  />
+                </span>
+              </label>
+            )}
             {setup && (
               <label>
                 Server setup code

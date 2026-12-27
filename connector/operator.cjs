@@ -292,6 +292,34 @@ async function main() {
     process.stdin.isTTY && process.stdout.isTTY && process.argv.length === 3,
     "Run interactively with one plan JSON file.",
   );
+  if (process.argv[2] === "--history") {
+    const folder = path.join(os.homedir(), ".tikcontrol");
+    if (!fs.existsSync(folder)) return console.log("No local jobs.");
+    const jobs = fs
+      .readdirSync(folder)
+      .filter((n) => /^[0-9a-f-]{36}\.jsonl$/.test(n))
+      .map((n) => {
+        try {
+          const last = JSON.parse(
+            fs
+              .readFileSync(path.join(folder, n), "utf8")
+              .trim()
+              .split("\n")
+              .at(-1),
+          );
+          return {
+            file: n,
+            time: last.time,
+            status: last.status,
+            review: !["restored", "kept", "cancelled"].includes(last.status),
+          };
+        } catch {
+          return { file: n, status: "Unreadable", review: true };
+        }
+      });
+    console.table(jobs);
+    return;
+  }
   const recipe = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
   const host = (process.env.ROUTER_IP =
     (await prompt("Private router IP [10.10.10.1]")).trim() || "10.10.10.1");
@@ -353,7 +381,13 @@ async function main() {
           stat.size === Number(details.size),
         "Backup name or size mismatch.",
       );
-      log("local-copy-checked", { file: details.file, size: stat.size });
+      const hash = require("node:crypto").createHash("sha256");
+      for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+      log("local-copy-checked", {
+        file: details.file,
+        size: stat.size,
+        sha256: hash.digest("hex"),
+      });
     }
     const phrase = action + " " + host + " " + id.slice(0, 6);
     return (

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useRef, useState, useEffect, useCallback } from "react";
 import { Router } from "lucide-react";
 type Reading = {
   identity: string;
@@ -20,7 +20,16 @@ type Reading = {
   }[];
 };
 type Result = {
+  fleet: {
+    id: string;
+    name: string;
+    failures: number;
+    observedAt: string | null;
+  }[];
   router: null | {
+    id: string;
+    timeline: { at: number; event: string }[];
+    rates: { at: number; ports: Reading["interfaces"] }[];
     name: string;
     problem: string | null;
     observedAt: string | null;
@@ -149,12 +158,15 @@ export function useRouterStatus() {
     }
   }
 
+  const [selected, selectRouter] = useState("");
   const [data, set] = useState<Result>();
   const [error, warn] = useState("");
   const [busy, wait] = useState(false);
+  const epoch = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++epoch.current;
     try {
-      const r = await api("router", {
+      const r = await api("router?id=" + selected, {
         cache: "no-store",
         signal: AbortSignal.timeout(5000),
       });
@@ -163,11 +175,12 @@ export function useRouterStatus() {
         return;
       }
       if (!r.ok) throw Error();
-      set(await r.json());
+      const next = await r.json();
+      if (seq === epoch.current) set(next);
     } catch {
-      set(undefined);
+      if (seq === epoch.current) set(undefined);
     }
-  }, []);
+  }, [selected]);
   useEffect(() => {
     void load();
     const timer = setInterval(load, 8000);
@@ -209,7 +222,7 @@ export function useRouterStatus() {
       const r = await api("router" + (name ? "" : "/check"), {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-TikControl": "1" },
-        body: JSON.stringify({ name }),
+        body: JSON.stringify(name ? { name } : { id: router?.id }),
       });
       if (!r.ok)
         warn(
@@ -226,6 +239,8 @@ export function useRouterStatus() {
   }
   return {
     router,
+    fleet: data?.fleet,
+    selectRouter,
     state,
     send,
     error,
@@ -290,9 +305,63 @@ export function Monitor({
         <h3>1 · {router ? "Router registered" : "Add router"}</h3>
       )}
       {router && (
-        <p>This workspace already has one router. Continue setup below.</p>
+        <>
+          <label>
+            Registered routers
+            <select
+              disabled={status.paired || busy}
+              value={router.id}
+              onChange={(e) => status.selectRouter(e.target.value)}
+            >
+              {status.fleet?.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name} ·{" "}
+                  {r.failures
+                    ? "Connection failed"
+                    : !r.observedAt
+                      ? "No worker reading"
+                      : Date.now() - Date.parse(r.observedAt) > 45000
+                        ? "Stale"
+                        : "Online"}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p>Worker ID · {router.id}</p>
+          {status.paired && (
+            <p>
+              Showing the paired PC reading. Disconnect before switching
+              routers.
+            </p>
+          )}
+          <details>
+            <summary>Worker alerts and bandwidth history</summary>
+            {!router.timeline.length && <p>No recorded connection changes.</p>}
+            {router.timeline.map((t) => (
+              <p key={t.at}>
+                {new Date(t.at).toLocaleString()} · {t.event}
+              </p>
+            ))}
+            {router.rates.map((t) => (
+              <p key={t.at}>
+                {new Date(t.at).toLocaleTimeString()} ·{" "}
+                {t.ports
+                  .map(
+                    (p) =>
+                      p.name +
+                      " ↓" +
+                      (p.rxMbps ?? "—") +
+                      " ↑" +
+                      (p.txMbps ?? "—"),
+                  )
+                  .join(" · ")}{" "}
+                Mbps
+              </p>
+            ))}
+          </details>
+        </>
       )}
-      {router === null && (
+      {router !== undefined && !status.paired && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -339,7 +408,8 @@ export function Monitor({
             </code>
             <p>
               Use --remove-startup to undo, or --check to test read access
-              without starting a pairing session.
+              without starting a pairing session. Use --acceptance to record
+              completed lab checks in a local JSON report.
             </p>
           </details>
           <h3>4 · Pair this tab</h3>

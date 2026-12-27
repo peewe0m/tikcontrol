@@ -58,7 +58,27 @@ export class Branches {
       _count: true,
       orderBy: { day: "desc" },
     });
+    const devices = await db.branchSale.groupBy({
+      by: ["branchId", "reference"],
+      where: { branch: { organizationId }, source: "juanfi" },
+      _max: { observedAt: true, day: true },
+    });
+    const expenses = await db.branchSale.findMany({
+      where: {
+        branch: { organizationId },
+        source: "expense",
+        day: { gte: from, lte: to },
+      },
+      select: { branchId: true, day: true, reference: true, cents: true },
+      orderBy: { day: "desc" },
+    });
     return {
+      devices: devices.map((d) => ({
+        branchId: d.branchId,
+        name: d.reference,
+        last: d._max.observedAt,
+      })),
+      expenses: expenses.map((e) => ({ ...e, cents: String(e.cents) })),
       branches,
       days: days.map((d) => ({
         branchId: d.branchId,
@@ -101,77 +121,7 @@ export class Branches {
         throw new BadRequestException();
       return await db.$transaction(
         async (tx) => {
-          if (
-            !(await tx.branch.findFirst({
-              where: { organizationId, id: branchId },
-            }))
-          )
-            throw new BadRequestException();
-          let changed = 0;
-          for (const row of rows) {
-            const { source, day, cents, reference, observedAt } = row || {};
-            if (
-              !["juanfi", "voucher", "cash"].includes(source) ||
-              !validDate(day) ||
-              !Number.isSafeInteger(cents) ||
-              cents < 0 ||
-              cents > 9999999999999 ||
-              typeof reference !== "string" ||
-              !reference.length ||
-              reference.length > 160 ||
-              /[\x00-\x1f]/.test(reference) ||
-              !Number.isSafeInteger(observedAt) ||
-              observedAt < 1 ||
-              observedAt > Date.now() + 300000
-            )
-              throw new BadRequestException();
-            const dedupe = JSON.stringify([
-              organizationId,
-              source,
-              reference,
-              source === "voucher" ? "" : day,
-            ]);
-            const old = await tx.branchSale.findUnique({ where: { dedupe } });
-            if (old) {
-              if (old.branchId !== branchId || old.day !== day)
-                throw new ConflictException(
-                  "Record already assigned to a different branch or day.",
-                );
-              if (old.cents === BigInt(cents)) continue;
-              if (
-                source === "voucher" ||
-                observedAt <= old.observedAt.getTime() ||
-                (source === "juanfi" && old.cents > BigInt(cents))
-              )
-                throw new ConflictException(
-                  "Conflicting receipt or counter reset. Review manually.",
-                );
-              await tx.branchSale.update({
-                where: { dedupe },
-                data: { cents, observedAt: new Date(observedAt) },
-              });
-            } else
-              await tx.branchSale.create({
-                data: {
-                  branchId,
-                  source,
-                  day,
-                  reference,
-                  dedupe,
-                  cents,
-                  observedAt: new Date(observedAt),
-                },
-              });
-            changed++;
-          }
-          if (changed)
-            await tx.event.create({
-              data: {
-                ownerId: id,
-                action: "Branch sales saved · " + changed + " · " + branchId,
-              },
-            });
-          return { changed };
+          return recordBatch(tx, organizationId, id, branchId, rows);
         },
         { isolationLevel: "Serializable", timeout: 15000 },
       );
@@ -184,4 +134,98 @@ export class Branches {
       throw e;
     }
   }
+}
+
+export async function recordBatch(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  id: string,
+  branchId: string,
+  rows: Record<string, unknown>[],
+) {
+  if (
+    !(await tx.branch.findFirst({
+      where: { organizationId, id: branchId },
+    }))
+  )
+    throw new BadRequestException();
+  let changed = 0;
+  for (const row of rows) {
+    const { source, day, cents, reference, observedAt } = row || {};
+    if (
+      typeof source !== "string" ||
+      typeof cents !== "number" ||
+      typeof observedAt !== "number"
+    )
+      throw new BadRequestException();
+    if (
+      !["juanfi", "voucher", "cash", "expense"].includes(source) ||
+      !validDate(day) ||
+      !Number.isSafeInteger(cents) ||
+      cents < 0 ||
+      cents > 9999999999999 ||
+      typeof reference !== "string" ||
+      !reference.length ||
+      reference.length > 160 ||
+      /[\x00-\x1f]/.test(reference) ||
+      !Number.isSafeInteger(observedAt) ||
+      observedAt < 1 ||
+      observedAt > Date.now() + 300000
+    )
+      throw new BadRequestException();
+    const dedupe = JSON.stringify([
+      organizationId,
+      source,
+      reference,
+      source === "voucher" ? "" : day,
+    ]);
+    const old = await tx.branchSale.findUnique({ where: { dedupe } });
+    if (old) {
+      if (old.branchId !== branchId || old.day !== day)
+        throw new ConflictException(
+          "Record already assigned to a different branch or day.",
+        );
+      if (old.cents === BigInt(cents)) {
+        if (source === "juanfi" && observedAt > old.observedAt.getTime())
+          await tx.branchSale.update({
+            where: { dedupe },
+            data: { observedAt: new Date(observedAt) },
+          });
+        continue;
+      }
+      if (
+        source === "expense" ||
+        source === "voucher" ||
+        observedAt <= old.observedAt.getTime() ||
+        (source === "juanfi" && old.cents > BigInt(cents))
+      )
+        throw new ConflictException(
+          "Conflicting receipt or counter reset. Review manually.",
+        );
+      await tx.branchSale.update({
+        where: { dedupe },
+        data: { cents, observedAt: new Date(observedAt) },
+      });
+    } else
+      await tx.branchSale.create({
+        data: {
+          branchId,
+          source,
+          day,
+          reference,
+          dedupe,
+          cents,
+          observedAt: new Date(observedAt),
+        },
+      });
+    changed++;
+  }
+  if (changed)
+    await tx.event.create({
+      data: {
+        ownerId: id,
+        action: "Branch sales saved · " + changed + " · " + branchId,
+      },
+    });
+  return { changed };
 }

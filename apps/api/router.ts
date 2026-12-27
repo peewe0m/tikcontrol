@@ -1,4 +1,5 @@
 import {
+  Query,
   Controller,
   Req,
   Get,
@@ -25,12 +26,21 @@ async function owner(req: IncomingMessage) {
 export class RouterController {
   @Get()
   @Header("Cache-Control", "no-store")
-  async show(@Req() req: IncomingMessage) {
+  async show(@Req() req: IncomingMessage, @Query("id") id?: string) {
     const { organizationId } = await owner(req);
-    const router = await db.router.findFirst({
+    const fleet = await db.router.findMany({
       where: { organizationId },
+      select: { id: true, name: true, failures: true, observedAt: true },
+      orderBy: { createdAt: "asc" },
+    });
+    if (id && !fleet.some((r) => r.id === id)) throw new BadRequestException();
+    const router = await db.router.findFirst({
+      where: { organizationId, id: id || fleet[0]?.id },
       select: {
         name: true,
+        id: true,
+        timeline: true,
+        rates: true,
         failures: true,
         snapshot: true,
         observedAt: true,
@@ -40,6 +50,7 @@ export class RouterController {
     });
     return {
       router,
+      fleet,
       stale:
         !router?.observedAt ||
         router.failures > 0 ||
@@ -63,8 +74,6 @@ export class RouterController {
     try {
       await db.$transaction(
         async (tx) => {
-          if (await tx.router.count({ where: { organizationId } }))
-            throw new ConflictException();
           await tx.router.create({ data: { organizationId, name } });
           await tx.event.create({
             data: { ownerId: id, action: "Router registered" },
@@ -83,11 +92,13 @@ export class RouterController {
     return { ok: true };
   }
   @Post("check")
-  async check(@Req() req: IncomingMessage) {
+  async check(@Req() req: IncomingMessage, @Body("id") id: string) {
     mutation(req);
     const { organizationId } = await owner(req);
+    if (typeof id !== "string" || !/^[-0-9a-f]{36}$/.test(id))
+      throw new BadRequestException();
     const result = await db.router.updateMany({
-      where: { organizationId, problem: { not: null } },
+      where: { organizationId, id, problem: { not: null } },
       data: { nextPoll: new Date(), problem: null },
     });
     if (!result.count) throw new ConflictException();

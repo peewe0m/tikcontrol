@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useRef, useEffect, useState } from "react";
 import { api } from "./session";
 import { peso, type useSales } from "./sales";
 import type { Account } from "./page";
@@ -10,7 +10,13 @@ type Day = {
   count: number;
   cents: string;
 };
-type Report = { branches: Branch[]; days: Day[] };
+type Report = {
+  devices: { name: string; branchId: string; last: string }[];
+  expenses: EntryWithBranch[];
+  branches: Branch[];
+  days: Day[];
+};
+type EntryWithBranch = Day & { reference: string };
 type Entry = {
   day: string;
   source: string;
@@ -88,7 +94,33 @@ export function BranchHistory({
     (peak, d) => (d.value > peak ? d.value : peak),
     BigInt(0),
   );
-  async function save(body: object) {
+  const costs = sum(days, "expense"),
+    net = sum(days, "juanfi") - costs;
+  const [auto, arm] = useState("");
+  const binding = JSON.stringify([branch, identity, device]);
+  const last = useRef(0);
+  const pending = "tc-pending-" + JSON.stringify([account.email, binding]);
+  const [retry, queue] = useState(false);
+  useEffect(() => {
+    arm("");
+    last.current = 0;
+    queue(!!localStorage.getItem(pending));
+  }, [pending]);
+  useEffect(() => {
+    const current = sales.current;
+    if (
+      auto !== binding ||
+      busy ||
+      retry ||
+      !selected ||
+      !current?.totals ||
+      last.current === current.readAt
+    )
+      return;
+    last.current = current.readAt;
+    void sync("juanfi", true);
+  }, [sales.current, auto, binding, busy, retry, selected]);
+  async function save(body: object, queued = false) {
     wait(true);
     tell("");
     try {
@@ -104,19 +136,25 @@ export function BranchHistory({
             : "Unable to save. Check input and account access.",
         );
       const out = await r.json();
+      if (queued) {
+        localStorage.removeItem(pending);
+        queue(false);
+      }
       if (out.id) {
         pick(out.id);
         type("");
         tell("Branch created.");
       } else tell(out.changed + " records saved. Existing matches skipped.");
       refresh((v) => v + 1);
+      return true;
     } catch (e) {
       tell((e as Error).message);
+      return false;
     } finally {
       wait(false);
     }
   }
-  async function sync(source: string) {
+  async function sync(source: string, automatic = false) {
     if (!identity || !selected) return;
     const key = JSON.stringify(["tc9", account.email, identity, true]);
     const rows: Entry[] = [];
@@ -164,6 +202,17 @@ export function BranchHistory({
         throw Error(
           "Select a shorter range. Up to 200 records can be saved at once.",
         );
+      if (automatic) {
+        if (localStorage.getItem(pending)) {
+          queue(true);
+          return;
+        }
+        const batch = { action: "record", branchId: branch, rows };
+        localStorage.setItem(pending, JSON.stringify(batch));
+        queue(true);
+        await save(batch, true);
+        return;
+      }
       if (
         confirm(
           "Save " +
@@ -230,10 +279,141 @@ export function BranchHistory({
           <input type="date" value={to} onChange={(e) => end(e.target.value)} />
         </label>
       </div>
+      {selected && <p>Branch ID · {selected.id}</p>}
       {problem && <p role="alert">{problem}</p>}
       {report && (
         <>
           <section>
+            <h3>Expenses · {peso(costs.toString())}</h3>
+            <p>
+              Net from recorded counters ·{" "}
+              {!totals.length
+                ? "Awaiting sales"
+                : (net < 0 ? "−" : "") +
+                  peso((net < 0 ? -net : net).toString())}
+            </p>
+            <button
+              className="refresh"
+              disabled={!days.length}
+              onClick={() => {
+                const csv = [
+                  "Day,Branch,Source,Records,PHP",
+                  ...days.map((d) =>
+                    [
+                      d.day,
+                      report.branches.find((b) => b.id === d.branchId)?.name,
+                      d.source,
+                      d.count,
+                      (BigInt(d.cents) / BigInt(100)).toString() +
+                        "." +
+                        d.cents.padStart(2, "0").slice(-2),
+                    ].join(","),
+                  ),
+                ].join("\r\n");
+                const a = document.createElement("a");
+                a.href = URL.createObjectURL(
+                  new Blob([csv], { type: "text/csv" }),
+                );
+                a.download = "branches-" + from + "-" + to + ".csv";
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+              }}
+            >
+              Export CSV for Excel
+            </button>
+            <button className="refresh" onClick={() => window.print()}>
+              Print / PDF
+            </button>
+            <details>
+              <summary>Vendo inventory · latest saved readings</summary>
+              {report.devices
+                .filter((d) => !branch || d.branchId === branch)
+                .map((d) => (
+                  <p key={d.branchId + d.name}>
+                    {d.name} · {new Date(d.last).toLocaleString()}
+                  </p>
+                ))}
+            </details>
+            <details>
+              <summary>Expense ledger</summary>
+              {report.expenses
+                .filter((d) => !branch || d.branchId === branch)
+                .map((d) => (
+                  <p key={d.day + d.branchId + d.reference}>
+                    {d.day} · {d.reference} · {peso(d.cents)}
+                  </p>
+                ))}
+            </details>
+            {selected && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const form = e.currentTarget,
+                    f = new FormData(form),
+                    reference = String(f.get("reference")).trim(),
+                    day = String(f.get("date")),
+                    cents = Math.round(Number(f.get("amount")) * 100);
+                  if (
+                    !reference ||
+                    !confirm(
+                      "Record " +
+                        peso(cents) +
+                        " expense for " +
+                        selected.name +
+                        " on " +
+                        day +
+                        "? Entries are permanent.",
+                    )
+                  )
+                    return;
+                  if (
+                    await save({
+                      action: "record",
+                      branchId: branch,
+                      rows: [
+                        {
+                          source: "expense",
+                          day,
+                          cents,
+                          reference,
+                          observedAt: Date.now(),
+                        },
+                      ],
+                    })
+                  )
+                    form.reset();
+                }}
+              >
+                <label>
+                  Expense date
+                  <input
+                    name="date"
+                    type="date"
+                    min={from}
+                    max={to}
+                    defaultValue={to}
+                    required
+                  />
+                </label>
+                <label>
+                  Unique receipt and description
+                  <input name="reference" maxLength={160} required />
+                </label>
+                <label>
+                  Amount in PHP
+                  <input
+                    name="amount"
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    required
+                  />
+                </label>
+                <button disabled={busy} className="refresh">
+                  Record expense
+                </button>
+              </form>
+            )}
             <small>JuanFi counters · {groups.length} days with records</small>
             <h2>{peso(sum(days, "juanfi").toString())}</h2>
             <p>
@@ -287,9 +467,33 @@ export function BranchHistory({
                   <option key={v.device}>{v.device}</option>
                 ))}
               </select>
+              <label>
+                <input
+                  type="checkbox"
+                  disabled={busy}
+                  checked={auto === binding}
+                  onChange={(e) => arm(e.target.checked ? binding : "")}
+                />{" "}
+                Auto-save new counters to {selected.name} while this view is
+                open. Pending amounts and device labels stay in this browser
+                until saved.
+              </label>
+              {retry && (
+                <button
+                  className="refresh"
+                  disabled={busy}
+                  onClick={() => {
+                    const value = localStorage.getItem(pending);
+                    if (value) void save(JSON.parse(value), true);
+                    else queue(false);
+                  }}
+                >
+                  Retry pending upload
+                </button>
+              )}
               <button
                 className="refresh"
-                disabled={busy}
+                disabled={busy || retry}
                 onClick={() => sync("juanfi")}
               >
                 Save counters · {sales.current.today}

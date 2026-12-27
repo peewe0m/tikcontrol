@@ -17,6 +17,8 @@ model Organization {
 }
 
 model Router {
+  timeline Json @default("[]")
+  rates Json @default("[]")
   snapshot       Json?
   observedAt     DateTime?
   nextPoll       DateTime     @default(now())
@@ -43,6 +45,7 @@ enum Access {
 }
 
 model Owner {
+  otpStep BigInt @default(0)
   termDays       Int?
   validUntil     DateTime?
   deletedAt      DateTime?

@@ -81,3 +81,15 @@ test("poll preserves last reading, redacts failures and recovers", async () => {
   await poll(db, async () => fixture);
   assert.equal(row.problem, null);
 });
+import { transition } from "../dist/worker/router.js";
+test("outage and recovery generate only one event each", () => {
+  const row = { failures: 0, timeline: [] };
+  for (const failed of [false, true, true, true, false, false]) {
+    row.timeline = transition(row, failed);
+    row.failures = failed ? row.failures + 1 : 0;
+  }
+  assert.deepEqual(
+    row.timeline.map((t) => t.event),
+    ["Recovered", "Connection failed"],
+  );
+});

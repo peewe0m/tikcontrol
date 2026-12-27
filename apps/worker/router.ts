@@ -9,14 +9,17 @@ type Reader = (path: string) => Promise<Row[]>;
 export function privateIP(ip: string) {
   return isIPv4(ip) && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
 }
-export async function transport(localPassword?: string): Promise<Reader> {
+export async function transport(
+  localPassword?: string,
+  settings: NodeJS.ProcessEnv = process.env,
+): Promise<Reader> {
   const {
     ROUTER_IP: host = "",
     ROUTER_USER: user,
     ROUTER_PASSWORD_FILE: file,
     ROUTER_PORT = "443",
     ROUTER_CA_FILE,
-  } = process.env;
+  } = settings;
   const port = Number(ROUTER_PORT);
   if (
     !privateIP(host) ||
@@ -164,12 +167,36 @@ export async function inspect(
     }),
   };
 }
-export async function poll(db: PrismaClient, connect = transport) {
+export function transition(
+  router: { failures: number; timeline?: unknown },
+  failed: boolean,
+) {
+  const prior = Array.isArray(router.timeline) ? router.timeline : [];
+  if (router.failures > 0 === failed) return prior;
+  return [
+    { at: Date.now(), event: failed ? "Connection failed" : "Recovered" },
+    ...prior,
+  ].slice(0, 50);
+}
+export async function poll(db: PrismaClient, connect?: () => Promise<Reader>) {
+  const mapFile = process.env.TIK_ROUTER_MAP;
+  const map: Record<string, NodeJS.ProcessEnv> = mapFile
+    ? JSON.parse(await readFile(mapFile, "utf8"))
+    : {};
+  const legacy =
+    mapFile || connect
+      ? null
+      : await db.router.findFirst({
+          where: { organization: { owner: { id: "primary" } } },
+          orderBy: { createdAt: "asc" },
+          select: { id: true },
+        });
   const router = await db.router.findFirst({
     where: {
       nextPoll: { lte: new Date() },
-      organization: { owner: { id: "primary" } },
+      id: { in: legacy ? [legacy.id] : Object.keys(map) },
     },
+    orderBy: { nextPoll: "asc" },
   });
   if (!router) return;
   const claim = await db.router.updateMany({
@@ -178,10 +205,34 @@ export async function poll(db: PrismaClient, connect = transport) {
   });
   if (!claim.count) return;
   try {
-    const snapshot = await inspect(await connect(), router.snapshot);
+    const snapshot = await inspect(
+      connect
+        ? await connect()
+        : await transport(
+            undefined,
+            mapFile ? (map[router.id] ?? {}) : process.env,
+          ),
+      router.snapshot,
+    );
+    if (
+      mapFile &&
+      map[router.id]?.EXPECTED_IDENTITY &&
+      snapshot.identity !== map[router.id].EXPECTED_IDENTITY
+    )
+      throw new Notice("Unexpected router identity. Check worker mapping.");
     await db.router.update({
       where: { id: router.id },
       data: {
+        timeline: transition(router, false),
+        rates: [
+          {
+            at: snapshot.time,
+            ports: snapshot.interfaces
+              .slice(0, 32)
+              .map(({ name, rxMbps, txMbps }) => ({ name, rxMbps, txMbps })),
+          },
+          ...(Array.isArray(router.rates) ? router.rates : []),
+        ].slice(0, 60),
         snapshot,
         observedAt: new Date(snapshot.time),
         nextPoll: new Date(Date.now() + 15000),
@@ -197,6 +248,7 @@ export async function poll(db: PrismaClient, connect = transport) {
     await db.router.update({
       where: { id: router.id },
       data: {
+        timeline: transition(router, true),
         problem,
         failures: { increment: 1 },
         nextPoll: new Date(

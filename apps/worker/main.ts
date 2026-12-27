@@ -25,3 +25,13 @@ async function monitor() {
   setTimeout(monitor, 3000);
 }
 void monitor();
+import { syncCounters } from "./sales";
+async function counterLoop() {
+  try {
+    await syncCounters(db);
+  } catch {
+    console.error("Check worker router map.");
+  }
+  setTimeout(counterLoop, 60000);
+}
+void counterLoop();

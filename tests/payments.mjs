@@ -38,3 +38,48 @@ test("PayMongo accepts only matching live paid PHP GCash transactions", async ()
     await assert.rejects(verify(patch));
   await assert.rejects(verifyGCash(reference, 25000, ""));
 });
+import { ledger } from "../scripts/gcash-lab.mjs";
+import { DatabaseSync } from "node:sqlite";
+test("sandbox credits a matching test checkout once and rejects payment reuse", () => {
+  const db = new DatabaseSync(":memory:"),
+    l = ledger(db);
+  l.create("one", "cs_a");
+  l.create("two", "cs_b");
+  const attributes = {
+    livemode: false,
+    status: "paid",
+    currency: "PHP",
+    amount: 10000,
+    amount_refunded: 0,
+    source: { type: "gcash" },
+  };
+  const data = {
+    id: "cs_a",
+    type: "checkout_session",
+    attributes: {
+      reference_number: "one",
+      livemode: false,
+      payments: [{ id: "pay_1", type: "payment", attributes }],
+    },
+  };
+  for (const patch of [
+    { status: "pending" },
+    { livemode: true },
+    { amount: 500 },
+    { amount_refunded: 1 },
+  ]) {
+    const copy = structuredClone(data);
+    Object.assign(copy.attributes.payments[0].attributes, patch);
+    assert.throws(() => l.confirm("cs_a", copy));
+  }
+  assert.equal(l.confirm("cs_a", data), 1);
+  assert.equal(l.confirm("cs_a", data), 0);
+  data.id = "cs_b";
+  data.attributes.reference_number = "two";
+  assert.throws(() => l.confirm("cs_b", data));
+  assert.equal(
+    db.prepare("SELECT sum(minutes) AS total FROM orders").get().total,
+    60,
+  );
+  db.close();
+});

@@ -95,3 +95,61 @@ function startup(remove) {
       : "Shortcut installed for this Windows account. At sign-in, confirm settings and enter the read-only password locally.",
   );
 }
+
+async function acceptance(result) {
+  const checks = [
+    "Live CPU, memory and active sessions agree with WinBox",
+    "Windows restart and fresh pairing worked",
+    "Secondary lab router selected with distinct readings",
+    "One worker failure and one recovery recorded after simulated outage",
+    "Recorded test coin matches the branch ledger after a repeated sync",
+    "Original and edited portal support login, coin, pause and voucher",
+    "Test voucher redeemed once and quota enforced",
+    "Original portal restored and tested",
+    "Encrypted router backup restored on compatible isolated hardware",
+    "Unused profile applied, verified and reversed in isolated lab",
+  ];
+  const rl = require("node:readline/promises").createInterface({
+    input: process.stdin,
+    output: process.stdout,
+  });
+  const manual = {};
+  console.log(
+    "Record only tests already performed in a lab. Enter skips an item.",
+  );
+  try {
+    for (const item of checks) {
+      const answer = (await rl.question(item + " [pass/fail/skip] "))
+        .trim()
+        .toLowerCase();
+      manual[item] = ["pass", "fail"].includes(answer) ? answer : "skip";
+    }
+  } finally {
+    rl.close();
+  }
+  const file = require("node:path").join(
+    require("node:os").homedir(),
+    "TikControl-check-" + Date.now() + ".json",
+  );
+  require("node:fs").writeFileSync(
+    file,
+    JSON.stringify(
+      {
+        time: new Date().toISOString(),
+        platform: process.platform,
+        node: process.version,
+        automatic: result,
+        manual,
+      },
+      null,
+      2,
+    ),
+    { flag: "wx", mode: 0o600 },
+  );
+  console.log("Saved local acceptance record", file);
+  if (
+    Object.values(manual).some((v) => v !== "pass") ||
+    process.platform !== "win32"
+  )
+    process.exitCode = 2;
+}

@@ -13,8 +13,10 @@ async function startLocal() {
   const mode = process.argv[2];
   if (mode === "--install-startup" || mode === "--remove-startup")
     return startup(mode === "--remove-startup");
-  if (mode && mode !== "--check")
-    throw Error("Use --check, --install-startup or --remove-startup.");
+  if (mode && mode !== "--check" && mode !== "--acceptance")
+    throw Error(
+      "Use --check, --acceptance, --install-startup or --remove-startup.",
+    );
   console.log("TikControl | Read-only Windows connector\nDashboard: " + origin);
   if (!process.stdin.isTTY) throw Error("Run in an interactive terminal.");
   const rl = createInterface({ input: process.stdin, output: process.stdout });
@@ -49,9 +51,10 @@ async function startLocal() {
   if (!password) throw Error("Password required.");
   const read = await transport(password);
   console.log("Testing HTTPS access…");
-  if (mode === "--check") {
+  if (mode === "--check" || mode === "--acceptance") {
     const result = await readiness(read);
     console.table(result);
+    if (mode === "--acceptance") await acceptance(result);
     if (Object.values(result).some((v) => v !== "pass")) process.exitCode = 2;
     return;
   }

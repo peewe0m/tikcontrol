@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.privateIP = privateIP;
 exports.transport = transport;
 exports.inspect = inspect;
+exports.transition = transition;
 const node_https_1 = require("node:https");
 const node_net_1 = require("node:net");
 const promises_1 = require("node:fs/promises");
@@ -11,8 +12,8 @@ class Notice extends Error {
 function privateIP(ip) {
     return (0, node_net_1.isIPv4)(ip) && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
 }
-async function transport(localPassword) {
-    const { ROUTER_IP: host = "", ROUTER_USER: user, ROUTER_PASSWORD_FILE: file, ROUTER_PORT = "443", ROUTER_CA_FILE, } = process.env;
+async function transport(localPassword, settings = process.env) {
+    const { ROUTER_IP: host = "", ROUTER_USER: user, ROUTER_PASSWORD_FILE: file, ROUTER_PORT = "443", ROUTER_CA_FILE, } = settings;
     const port = Number(ROUTER_PORT);
     if (!privateIP(host) ||
         !user ||
@@ -131,6 +132,15 @@ async function inspect(read, previous, now = Date.now()) {
             };
         }),
     };
+}
+function transition(router, failed) {
+    const prior = Array.isArray(router.timeline) ? router.timeline : [];
+    if (router.failures > 0 === failed)
+        return prior;
+    return [
+        { at: Date.now(), event: failed ? "Connection failed" : "Recovered" },
+        ...prior,
+    ].slice(0, 50);
 }
 
 "use strict";
@@ -611,6 +621,64 @@ function startup(remove) {
   );
 }
 
+async function acceptance(result) {
+  const checks = [
+    "Live CPU, memory and active sessions agree with WinBox",
+    "Windows restart and fresh pairing worked",
+    "Secondary lab router selected with distinct readings",
+    "One worker failure and one recovery recorded after simulated outage",
+    "Recorded test coin matches the branch ledger after a repeated sync",
+    "Original and edited portal support login, coin, pause and voucher",
+    "Test voucher redeemed once and quota enforced",
+    "Original portal restored and tested",
+    "Encrypted router backup restored on compatible isolated hardware",
+    "Unused profile applied, verified and reversed in isolated lab",
+  ];
+  const rl = require("node:readline/promises").createInterface({
+    input: process.stdin,
+    output: process.stdout,
+  });
+  const manual = {};
+  console.log(
+    "Record only tests already performed in a lab. Enter skips an item.",
+  );
+  try {
+    for (const item of checks) {
+      const answer = (await rl.question(item + " [pass/fail/skip] "))
+        .trim()
+        .toLowerCase();
+      manual[item] = ["pass", "fail"].includes(answer) ? answer : "skip";
+    }
+  } finally {
+    rl.close();
+  }
+  const file = require("node:path").join(
+    require("node:os").homedir(),
+    "TikControl-check-" + Date.now() + ".json",
+  );
+  require("node:fs").writeFileSync(
+    file,
+    JSON.stringify(
+      {
+        time: new Date().toISOString(),
+        platform: process.platform,
+        node: process.version,
+        automatic: result,
+        manual,
+      },
+      null,
+      2,
+    ),
+    { flag: "wx", mode: 0o600 },
+  );
+  console.log("Saved local acceptance record", file);
+  if (
+    Object.values(manual).some((v) => v !== "pass") ||
+    process.platform !== "win32"
+  )
+    process.exitCode = 2;
+}
+
 // Appended after the compiled read-only RouterOS adapter.
 const http = require("node:http");
 const crypto = require("node:crypto");
@@ -626,8 +694,10 @@ async function startLocal() {
   const mode = process.argv[2];
   if (mode === "--install-startup" || mode === "--remove-startup")
     return startup(mode === "--remove-startup");
-  if (mode && mode !== "--check")
-    throw Error("Use --check, --install-startup or --remove-startup.");
+  if (mode && mode !== "--check" && mode !== "--acceptance")
+    throw Error(
+      "Use --check, --acceptance, --install-startup or --remove-startup.",
+    );
   console.log("TikControl | Read-only Windows connector\nDashboard: " + origin);
   if (!process.stdin.isTTY) throw Error("Run in an interactive terminal.");
   const rl = createInterface({ input: process.stdin, output: process.stdout });
@@ -662,9 +732,10 @@ async function startLocal() {
   if (!password) throw Error("Password required.");
   const read = await transport(password);
   console.log("Testing HTTPS access…");
-  if (mode === "--check") {
+  if (mode === "--check" || mode === "--acceptance") {
     const result = await readiness(read);
     console.table(result);
+    if (mode === "--acceptance") await acceptance(result);
     if (Object.values(result).some((v) => v !== "pass")) process.exitCode = 2;
     return;
   }

@@ -14,6 +14,7 @@ test("isolated owner lifecycle", async (t) => {
   const env = {
     ...process.env,
     DATABASE_URL: url.href,
+    TIK_MASTER_TOTP: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
     API_PORT: "4197",
     TIK_SETUP_CODE: randomUUID(),
     PUBLIC_ORIGIN: "",
@@ -78,10 +79,12 @@ test("isolated owner lifecycle", async (t) => {
   assert.equal((await fetch(base + "router")).status, 401);
   assert.equal((await register({ name: "Lab", host: "invalid" })).status, 400);
   assert.equal((await register({ name: "Lab" })).status, 201);
-  assert.equal((await register({ name: "Other" })).status, 409);
+  assert.equal((await register({ name: "Other" })).status, 201);
+  assert.equal((await register({ name: "Lab" })).status, 409);
   const status = await (
     await fetch(base + "router", { headers: { cookie } })
   ).json();
+  assert.equal(status.fleet.length, 2);
   assert.equal(status.router.name, "Lab");
   assert.equal(status.stale, true);
   await db.heartbeat.create({ data: { id: "worker" } });
@@ -93,9 +96,12 @@ test("isolated owner lifecycle", async (t) => {
   body.password = randomUUID();
   assert.equal((await post()).status, 401);
   body.password = password;
+  assert.equal((await post()).status, 401);
+  body.otp = new TOTP({ secret: env.TIK_MASTER_TOTP }).generate();
   const second = (await post()).headers.get("set-cookie").split(";")[0];
   assert.equal((await health(second)).status, 200);
-  assert.equal(await db.event.count(), 5);
+  assert.equal(await db.event.count(), 6);
+  assert.equal((await post()).status, 401);
   Object.assign(body, {
     email: "second@example.test",
     register: true,
@@ -168,6 +174,29 @@ test("isolated owner lifecycle", async (t) => {
     await branch(approved, { action: "create", name: "Test Shop" })
   ).json();
   assert.ok(shop.id);
+  const { capture } = await import("../dist/worker/sales.js");
+  const read = async (path) =>
+    path.startsWith("system/identity")
+      ? [{ name: "Lab" }]
+      : path.startsWith("system/clock")
+        ? [{ date: "2026-12-27" }]
+        : [
+            {
+              name: "JF-Sales-One-State-V1",
+              source:
+                "V1,12345,2026-12-27,105712,2026-12,2026,125,550,775,1200,1200,22,33,44,55,2026-12-01",
+            },
+          ];
+  const routerId = status.router.id;
+  await assert.rejects(capture(db, routerId, shop.id, "Lab", read));
+  const own = await (
+    await branch(second, { action: "create", name: "Worker" })
+  ).json();
+  await assert.rejects(capture(db, routerId, own.id, "Wrong", read));
+  await capture(db, routerId, own.id, "Lab", read);
+  await capture(db, routerId, own.id, "Lab", read);
+  assert.equal((await listSales(second)).days.length, 1);
+  assert.equal((await listSales(approved)).days.length, 0);
   const row = {
     day: "2026-01-01",
     source: "juanfi",
@@ -186,7 +215,17 @@ test("isolated owner lifecycle", async (t) => {
   row.observedAt += 100;
   assert.equal((await branch(approved, record)).status, 409);
   assert.equal((await listSales(approved)).days[0].cents, "300");
-  assert.equal((await listSales(second)).days.length, 0);
+  assert.equal((await listSales(second)).days.length, 1);
+  const expense = {
+    ...record,
+    rows: [{ ...row, source: "expense", reference: "Power 1" }],
+  };
+  assert.equal((await branch(approved, expense)).status, 201);
+  assert.equal((await (await branch(approved, expense)).json()).changed, 0);
+  expense.rows[0].cents++;
+  assert.equal((await branch(approved, expense)).status, 409);
+  assert.equal((await listSales(approved)).devices.length, 1);
+  assert.equal((await listSales(second)).expenses.length, 0);
   assert.equal((await summary()).total, 0);
   const initial = await db.owner.findUniqueOrThrow({
     where: { id: request.id },
@@ -239,4 +278,13 @@ test("isolated owner lifecycle", async (t) => {
   assert.equal((await summary()).total, 25050);
   await db.session.updateMany({ data: { expiresAt: new Date(0) } });
   assert.equal((await health(second)).status, 401);
+});
+import { step } from "../dist/api/mfa.js";
+import { TOTP } from "otpauth";
+test("master authenticator accepts fresh codes and rejects expired ones", () => {
+  const secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+  const token = new TOTP({ secret }).generate({ timestamp: 300000 });
+  assert.equal(step(secret, token, 300000), 10n);
+  assert.throws(() => step(secret, token, 900000));
+  assert.throws(() => step(secret, ""));
 });

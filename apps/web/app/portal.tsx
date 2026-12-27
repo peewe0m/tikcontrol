@@ -163,12 +163,47 @@ export function Portal() {
             onClick={() => {
               if (page) {
                 download(page.file.name + ".backup.txt", page.file);
-                backup(true);
+                backup(false);
               }
             }}
           >
             Download original
           </button>
+          {page && (
+            <label>
+              {saved
+                ? "Original verified"
+                : "Verify downloaded original before export"}
+              <input
+                type="file"
+                accept=".txt"
+                disabled={busy}
+                onChange={async (e) => {
+                  const copy = e.target.files?.[0];
+                  backup(false);
+                  if (!copy) return;
+                  wait(true);
+                  warn("");
+                  try {
+                    if (copy.size !== page.file.size) throw Error();
+                    const original = new Uint8Array(
+                        await page.file.arrayBuffer(),
+                      ),
+                      bytes = new Uint8Array(await copy.arrayBuffer());
+                    if (!bytes.every((v, i) => v === original[i]))
+                      throw Error();
+                    backup(true);
+                  } catch {
+                    warn(
+                      "Backup does not match the original HTML. Download and verify again.",
+                    );
+                  } finally {
+                    wait(false);
+                  }
+                }}
+              />
+            </label>
+          )}
           <button
             disabled={!page || !saved || busy}
             onClick={() => {

@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.privateIP = privateIP;
 exports.transport = transport;
 exports.inspect = inspect;
+exports.transition = transition;
 const node_https_1 = require("node:https");
 const node_net_1 = require("node:net");
 const promises_1 = require("node:fs/promises");
@@ -11,8 +12,8 @@ class Notice extends Error {
 function privateIP(ip) {
     return (0, node_net_1.isIPv4)(ip) && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
 }
-async function transport(localPassword) {
-    const { ROUTER_IP: host = "", ROUTER_USER: user, ROUTER_PASSWORD_FILE: file, ROUTER_PORT = "443", ROUTER_CA_FILE, } = process.env;
+async function transport(localPassword, settings = process.env) {
+    const { ROUTER_IP: host = "", ROUTER_USER: user, ROUTER_PASSWORD_FILE: file, ROUTER_PORT = "443", ROUTER_CA_FILE, } = settings;
     const port = Number(ROUTER_PORT);
     if (!privateIP(host) ||
         !user ||
@@ -131,6 +132,15 @@ async function inspect(read, previous, now = Date.now()) {
             };
         }),
     };
+}
+function transition(router, failed) {
+    const prior = Array.isArray(router.timeline) ? router.timeline : [];
+    if (router.failures > 0 === failed)
+        return prior;
+    return [
+        { at: Date.now(), event: failed ? "Connection failed" : "Recovered" },
+        ...prior,
+    ].slice(0, 50);
 }
 
 "use strict";
@@ -1401,6 +1411,34 @@ async function main() {
     process.stdin.isTTY && process.stdout.isTTY && process.argv.length === 3,
     "Run interactively with one plan JSON file.",
   );
+  if (process.argv[2] === "--history") {
+    const folder = path.join(os.homedir(), ".tikcontrol");
+    if (!fs.existsSync(folder)) return console.log("No local jobs.");
+    const jobs = fs
+      .readdirSync(folder)
+      .filter((n) => /^[0-9a-f-]{36}\.jsonl$/.test(n))
+      .map((n) => {
+        try {
+          const last = JSON.parse(
+            fs
+              .readFileSync(path.join(folder, n), "utf8")
+              .trim()
+              .split("\n")
+              .at(-1),
+          );
+          return {
+            file: n,
+            time: last.time,
+            status: last.status,
+            review: !["restored", "kept", "cancelled"].includes(last.status),
+          };
+        } catch {
+          return { file: n, status: "Unreadable", review: true };
+        }
+      });
+    console.table(jobs);
+    return;
+  }
   const recipe = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
   const host = (process.env.ROUTER_IP =
     (await prompt("Private router IP [10.10.10.1]")).trim() || "10.10.10.1");
@@ -1462,7 +1500,13 @@ async function main() {
           stat.size === Number(details.size),
         "Backup name or size mismatch.",
       );
-      log("local-copy-checked", { file: details.file, size: stat.size });
+      const hash = require("node:crypto").createHash("sha256");
+      for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+      log("local-copy-checked", {
+        file: details.file,
+        size: stat.size,
+        sha256: hash.digest("hex"),
+      });
     }
     const phrase = action + " " + host + " " + id.slice(0, 6);
     return (

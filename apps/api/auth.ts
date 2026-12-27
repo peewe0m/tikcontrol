@@ -1,3 +1,4 @@
+import { step } from "./mfa";
 import {
   Controller,
   Get,
@@ -257,8 +258,22 @@ export class Auth {
       if (owner && owner.access !== "APPROVED")
         throw new ForbiddenException(owner.access);
       const ownerId = owner?.id ?? id;
+      const otp =
+        owner?.id === id && process.env.TIK_MASTER_TOTP
+          ? step(process.env.TIK_MASTER_TOTP, body.otp)
+          : null;
       const token = randomBytes(32).toString("hex");
       await db.$transaction(async (tx) => {
+        if (
+          otp !== null &&
+          !(
+            await tx.owner.updateMany({
+              where: { id, otpStep: { lt: otp } },
+              data: { otpStep: otp },
+            })
+          ).count
+        )
+          throw new UnauthorizedException();
         if (!owner)
           await tx.owner.create({
             data: {
