@@ -34,3 +34,9 @@ In Configuration, use Try sample without a connection. Guest at 2 Mbps upload, 5
 For live inspection, replace the running connector with the latest dashboard download, pair again and select Inspect router. The paired local GET /configuration reads version, identity and hotspot user profile names, rates and shared-user counts. Revision 1 is limited to RouterOS 7.22.1 stable. Literal field comparison can flag equivalent rate formats for manual review. No assignments, scripts or credentials are returned.
 
 Approval rechecks the inspected fields within two minutes. Simulation copies only these fields, verifies the proposed state and allows restoring the copy. Closing the dialog discards its history and snapshots. This implementation has no router write path. Full encrypted backups, persistent audit, independent recovery, additional templates and production execution remain pending. Keep monitoring permissions unchanged.
+
+## Phase 8B · Simple queue preview
+
+Select Simple queue · bandwidth. The sample Office queue covers 192.168.40.0/24. Try 192.168.40.52 to see a conflict or 192.168.50.0/24 to simulate a new aggregate cap. Upload and download are integer Mbps from the target's perspective. A bare IPv4 address represents a single /32. Enter aligned network addresses for larger ranges.
+
+The authenticated local GET /queues reads version, identity and selected simple queue fields. Only this template requests queue targets. No names or targets are sent to the dashboard server. Unsupported targets such as interfaces require manual review. Disabled, dynamic and parent queues still count in overlap checks. Unchanged compares the inspected fields only. Check queue ordering, FastTrack, packet marks and hotspot policies separately. Simulations do not predict effective throughput or change router settings.

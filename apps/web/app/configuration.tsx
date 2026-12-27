@@ -8,9 +8,16 @@ import {
   type Snapshot,
 } from "./planner";
 import type { useRouterStatus } from "./monitor";
-const initial = { name: "GuestPlus", upload: "2", download: "5", shared: "1" };
+const initial = {
+  target: "192.168.50.0/24",
+  name: "GuestPlus",
+  upload: "2",
+  download: "5",
+  shared: "1",
+};
 const labels = {
   name: "Name",
+  target: "IPv4 target (CIDR)",
   upload: "Upload (Mbps)",
   download: "Download (Mbps)",
   shared: "Shared users",
@@ -35,7 +42,9 @@ export function Configuration({
     at: number;
   }>();
   const [job, save] = useState<ReturnType<typeof simulate>>();
-  const input = kind === "profile" ? values : { name: values.name };
+  const input = Object.fromEntries(
+    templates[kind].fields.map((k) => [k, values[k]]),
+  );
   function event(text: string) {
     record((prev) => [new Date().toISOString() + " · " + text, ...prev]);
   }
@@ -49,7 +58,9 @@ export function Configuration({
     clear();
     wait(true);
     try {
-      const snapshot: Snapshot = live ? await status.inspectConfig() : sample;
+      const snapshot: Snapshot = live
+        ? await status.inspectConfig(kind === "queue")
+        : sample;
       const diff = plan(snapshot, kind, input);
       show({ snapshot, live, diff, at: Date.now() });
       event(
@@ -82,7 +93,9 @@ export function Configuration({
     wait(true);
     approve(false);
     try {
-      const snapshot = preview.live ? await status.inspectConfig() : sample;
+      const snapshot = preview.live
+        ? await status.inspectConfig(kind === "queue")
+        : sample;
       if (
         Date.now() - preview.at > 120000 ||
         JSON.stringify(snapshot) !== JSON.stringify(preview.snapshot)
@@ -121,7 +134,11 @@ export function Configuration({
               set({
                 ...initial,
                 name:
-                  e.target.value === "identity" ? "RB4011-Lab" : "GuestPlus",
+                  e.target.value === "identity"
+                    ? "RB4011-Lab"
+                    : e.target.value === "queue"
+                      ? "GuestLimit"
+                      : "GuestPlus",
               });
             }}
           >
@@ -139,7 +156,7 @@ export function Configuration({
               {labels[k]}
               <input
                 value={values[k]}
-                inputMode={k === "name" ? "text" : "numeric"}
+                inputMode={k === "name" || k === "target" ? "text" : "numeric"}
                 onChange={(e) => {
                   clear();
                   set({ ...values, [k]: e.target.value });
@@ -172,7 +189,11 @@ export function Configuration({
           <p>Proposed</p>
           <pre>{JSON.stringify(preview.diff.after, null, 2)}</pre>
           {preview.diff.result === "Conflict" && (
-            <p>Name already in use. Choose another name.</p>
+            <p>
+              {kind === "queue"
+                ? "Queue name or target overlaps an existing rule. Check the matching queues above."
+                : "Name already in use. Choose another name."}
+            </p>
           )}
           {job ? (
             <>

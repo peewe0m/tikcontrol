@@ -111,13 +111,19 @@ function createBridge(site, code, first, read) {
       res.on("finish", () => server.close());
       return finish(200);
     }
-    if (req.method === "GET" && req.url === "/configuration") {
+    if (
+      req.method === "GET" &&
+      (req.url === "/configuration" || req.url === "/queues")
+    ) {
       try {
+        const queueMode = req.url === "/queues";
         const [resources, identities, rows] = await Promise.all([
           read("system/resource?.proplist=version"),
           read("system/identity?.proplist=name"),
           read(
-            "ip/hotspot/user/profile?.proplist=name,rate-limit,shared-users",
+            queueMode
+              ? "queue/simple?.proplist=name,target,max-limit,parent,disabled,dynamic"
+              : "ip/hotspot/user/profile?.proplist=name,rate-limit,shared-users",
           ),
         ]);
         if (resources.length !== 1 || identities.length !== 1)
@@ -125,11 +131,23 @@ function createBridge(site, code, first, read) {
         return finish(200, {
           version: resources[0].version,
           identity: identities[0].name,
-          profiles: rows.map((row) => ({
-            name: row.name,
-            rate: row["rate-limit"] ?? "",
-            shared: row["shared-users"],
-          })),
+          queues: queueMode
+            ? rows.map((row) => ({
+                name: row.name,
+                target: row.target,
+                limit: row["max-limit"],
+                parent: row.parent,
+                disabled: row.disabled,
+                dynamic: row.dynamic,
+              }))
+            : undefined,
+          profiles: queueMode
+            ? []
+            : rows.map((row) => ({
+                name: row.name,
+                rate: row["rate-limit"] ?? "",
+                shared: row["shared-users"],
+              })),
         });
       } catch {
         return finish(503);
