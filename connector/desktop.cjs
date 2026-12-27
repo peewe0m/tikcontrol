@@ -113,96 +113,18 @@ function createBridge(site, code, first, read) {
     }
     if (
       req.method === "GET" &&
-      (req.url === "/network" || req.url === "/dns")
+      [
+        "/network",
+        "/dns",
+        "/configuration",
+        "/queues",
+        "/filter",
+        "/nat",
+        "/hotspot",
+      ].includes(req.url)
     ) {
       try {
-        const [resources, identities] = await Promise.all([
-          read("system/resource?.proplist=version"),
-          read("system/identity?.proplist=name"),
-        ]);
-        if (resources.length !== 1 || identities.length !== 1)
-          return finish(503);
-        const meta = {
-          version: resources[0].version,
-          identity: identities[0].name,
-          profiles: [],
-        };
-        if (req.url === "/dns") {
-          const rows = await read("ip/dns?.proplist=servers,use-doh-server");
-          if (rows.length !== 1 || typeof rows[0].servers !== "string")
-            return finish(503);
-          return finish(200, {
-            ...meta,
-            dns: {
-              servers: rows[0].servers,
-              doh: Boolean(rows[0]["use-doh-server"]),
-            },
-          });
-        }
-        const [ports, addresses, networks] = await Promise.all([
-          read("interface?.proplist=name,disabled"),
-          read("ip/address?.proplist=address,interface,disabled,dynamic"),
-          read("ip/dhcp-server/network?.proplist=address,gateway,dns-server"),
-        ]);
-        return finish(200, {
-          ...meta,
-          interfaces: ports
-            .filter((p) => p.disabled === "false")
-            .map((p) => p.name),
-          addresses: addresses.map((a) => ({
-            address: a.address,
-            port: a.interface,
-            disabled: a.disabled,
-            dynamic: a.dynamic,
-          })),
-          networks: networks.map((n) => ({
-            network: n.address,
-            gateway: n.gateway,
-            resolver: n["dns-server"],
-          })),
-        });
-      } catch {
-        return finish(503);
-      }
-    }
-    if (
-      req.method === "GET" &&
-      (req.url === "/configuration" || req.url === "/queues")
-    ) {
-      try {
-        const queueMode = req.url === "/queues";
-        const [resources, identities, rows] = await Promise.all([
-          read("system/resource?.proplist=version"),
-          read("system/identity?.proplist=name"),
-          read(
-            queueMode
-              ? "queue/simple?.proplist=name,target,max-limit,parent,disabled,dynamic"
-              : "ip/hotspot/user/profile?.proplist=name,rate-limit,shared-users",
-          ),
-        ]);
-        if (resources.length !== 1 || identities.length !== 1)
-          return finish(503);
-        return finish(200, {
-          version: resources[0].version,
-          identity: identities[0].name,
-          queues: queueMode
-            ? rows.map((row) => ({
-                name: row.name,
-                target: row.target,
-                limit: row["max-limit"],
-                parent: row.parent,
-                disabled: row.disabled,
-                dynamic: row.dynamic,
-              }))
-            : undefined,
-          profiles: queueMode
-            ? []
-            : rows.map((row) => ({
-                name: row.name,
-                rate: row["rate-limit"] ?? "",
-                shared: row["shared-users"],
-              })),
-        });
+        return finish(200, await configurationRead(read, req.url));
       } catch {
         return finish(503);
       }

@@ -72,7 +72,9 @@ export async function transport(localPassword?: string): Promise<Reader> {
               const rows = JSON.parse(Buffer.concat(parts).toString());
               if (!Array.isArray(rows)) {
                 if (
-                  (path.startsWith("system/") || path.startsWith("ip/dns?")) &&
+                  (path.startsWith("system/") ||
+                    path.startsWith("ip/dns?") ||
+                    /\/\*[0-9a-f]+$/i.test(path)) &&
                   rows &&
                   typeof rows === "object"
                 )

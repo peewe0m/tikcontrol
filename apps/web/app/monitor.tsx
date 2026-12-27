@@ -36,6 +36,7 @@ async function requestLocal(path: string, proof: string) {
       path === "sales" ||
       path === "configuration" ||
       path === "queues" ||
+      ["filter", "nat", "hotspot"].includes(path) ||
       path === "network" ||
       path === "dns"
         ? "GET"
@@ -229,13 +230,15 @@ export function useRouterStatus() {
     paired: !!token,
     inspectConfig: (kind: string) =>
       requestLocal(
-        kind === "dns"
-          ? "dns"
-          : kind === "address" || kind === "dhcp"
-            ? "network"
-            : kind === "queue"
-              ? "queues"
-              : "configuration",
+        ["filter", "nat", "hotspot"].includes(kind)
+          ? kind
+          : kind === "dns"
+            ? "dns"
+            : kind === "address" || kind === "dhcp"
+              ? "network"
+              : kind === "queue"
+                ? "queues"
+                : "configuration",
         token,
       ),
     readSales: useCallback(() => requestLocal("sales", token), [token]),

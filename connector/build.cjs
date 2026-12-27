@@ -13,7 +13,27 @@ fs.writeFileSync(
   "apps/web/public/tikcontrol-connector.txt",
   adapter +
     "\n" +
+    fs.readFileSync("connector/inspection.cjs", "utf8") +
+    "\n" +
     fs.readFileSync("connector/sales.cjs", "utf8") +
     "\n" +
     fs.readFileSync("connector/desktop.cjs", "utf8"),
+);
+const planner = ts.transpileModule(
+  fs.readFileSync("apps/web/app/planner.ts", "utf8"),
+  {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.CommonJS,
+    },
+  },
+).outputText;
+fs.writeFileSync(
+  "apps/web/public/tikcontrol-operator.txt",
+  [
+    adapter,
+    planner,
+    fs.readFileSync("connector/inspection.cjs", "utf8"),
+    fs.readFileSync("connector/operator.cjs", "utf8"),
+  ].join("\n"),
 );

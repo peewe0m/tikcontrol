@@ -9,6 +9,7 @@ import {
 } from "./planner";
 import type { useRouterStatus } from "./monitor";
 const initial = {
+  serverProfile: "default",
   address: "192.168.60.1/24",
   port: "bridge-lan",
   network: "192.168.50.0/24",
@@ -23,6 +24,7 @@ const initial = {
   shared: "1",
 };
 const labels = {
+  serverProfile: "Server profile",
   address: "Host address / prefix",
   port: "Interface",
   network: "Network (CIDR)",
@@ -145,6 +147,7 @@ export function Configuration({
               choose(e.target.value as Kind);
               set({
                 ...initial,
+                port: e.target.value === "nat" ? "wan" : initial.port,
                 name:
                   e.target.value === "identity"
                     ? "RB4011-Lab"
@@ -200,21 +203,73 @@ export function Configuration({
             {preview.snapshot.identity} · {preview.snapshot.version}
           </small>
           <h2>{preview.diff.result}</h2>
+          {"ordering" in preview.diff && <p>{preview.diff.ordering}</p>}
           <p>Before</p>
           <pre>{JSON.stringify(preview.diff.before, null, 2)}</pre>
           <p>Proposed</p>
           <pre>{JSON.stringify(preview.diff.after, null, 2)}</pre>
           {preview.diff.result === "Conflict" && (
             <p>
-              {kind === "queue"
-                ? "Queue name or target overlaps an existing rule. Check the matching queues above."
-                : kind === "address" || kind === "dhcp"
-                  ? "Existing network overlaps this proposal. Review the matching records above."
-                  : "Name already in use. Choose another name."}
+              {kind === "filter" || kind === "nat"
+                ? "Existing rule may duplicate this match. Check order and conditions in WinBox."
+                : kind === "hotspot"
+                  ? "Server name or interface already in use."
+                  : kind === "queue"
+                    ? "Queue name or target overlaps an existing rule. Check the matching queues above."
+                    : kind === "address" || kind === "dhcp"
+                      ? "Existing network overlaps this proposal. Review the matching records above."
+                      : "Name already in use. Choose another name."}
             </p>
           )}
           {job ? (
             <>
+              {preview.live && (
+                <>
+                  <p>
+                    Local execution requires a separate operator account and
+                    terminal approval. This file includes private inspection
+                    data. Keep it local.
+                  </p>
+                  <button
+                    className="refresh"
+                    onClick={() => {
+                      const link = document.createElement("a");
+                      link.href = URL.createObjectURL(
+                        new Blob(
+                          [
+                            JSON.stringify({
+                              revision: 1,
+                              kind,
+                              input,
+                              snapshot: preview.snapshot,
+                              at: preview.at,
+                            }),
+                          ],
+                          { type: "application/json" },
+                        ),
+                      );
+                      link.download = "TikControl-plan.json";
+                      link.click();
+                      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+                    }}
+                  >
+                    Save operator plan
+                  </button>
+                </>
+              )}
+              {preview.live && (
+                <p>
+                  <a
+                    style={{ color: "white" }}
+                    href="/tikcontrol-operator.txt"
+                    download="TikControl-Operator.cjs"
+                  >
+                    Download local operator
+                  </a>{" "}
+                  · Lab testing only. Plan expires ten minutes after inspection.
+                  Review the recovery guide before using it.
+                </p>
+              )}
               <p role="status">
                 Simulation verified. The original router is unchanged.
               </p>

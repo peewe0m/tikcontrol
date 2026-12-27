@@ -1,4 +1,19 @@
 export const templates = {
+  filter: {
+    title: "Firewall · drop invalid forwards",
+    fields: ["port"],
+    risk: "Stages a disabled rule at the end of forward for invalid connections entering this interface. Earlier accepts and FastTrack can bypass it. Router input stays untouched.",
+  },
+  nat: {
+    title: "NAT · outbound masquerade",
+    fields: ["network", "port"],
+    risk: "Stages a disabled srcnat rule at the end. Verify the egress interface, VPN exemptions and earlier NAT rules before enabling.",
+  },
+  hotspot: {
+    title: "Hotspot server",
+    fields: ["name", "port", "serverProfile"],
+    risk: "Stages a disabled server using an existing server profile. Check DHCP, portal files and independent management access before enabling.",
+  },
   address: {
     title: "IPv4 address",
     fields: ["address", "port"],
@@ -40,7 +55,24 @@ type Queue = {
   dynamic: string;
   parent: string;
 };
+type Rule = {
+  chain: string;
+  action: string;
+  port: string;
+  source: string;
+  state: string;
+  disabled: string;
+  extra: boolean;
+};
 export type Snapshot = {
+  rules?: Rule[];
+  servers?: {
+    name: string;
+    port: string;
+    serverProfile: string;
+    disabled: string;
+  }[];
+  serverProfiles?: string[];
   addresses?: {
     address: string;
     port: string;
@@ -58,7 +90,10 @@ export type Snapshot = {
 export const sample: Snapshot = {
   version: "7.22.1 (stable)",
   identity: "Training-RB4011",
-  interfaces: ["bridge-lan"],
+  interfaces: ["bridge-lan", "wan"],
+  rules: [],
+  servers: [],
+  serverProfiles: ["default"],
   addresses: [
     {
       address: "192.168.50.1/24",
@@ -114,6 +149,8 @@ export function plan(s: Snapshot, kind: Kind, input: Record<string, string>) {
     )
   )
     throw Error("Incomplete inspection. Check profile fields and read access.");
+  if (kind === "filter" || kind === "nat" || kind === "hotspot")
+    return staged(s, kind, input);
   if (kind === "dns" || kind === "address" || kind === "dhcp")
     return networkPlan(s, kind, input);
   const { name, upload, download, shared } = input;
@@ -169,6 +206,8 @@ export function simulate(
   const backup = structuredClone(source);
   const copy = structuredClone(backup);
   if (typeof diff.after === "string") copy.identity = diff.after;
+  else if ("chain" in diff.after) copy.rules!.push(diff.after);
+  else if ("serverProfile" in diff.after) copy.servers!.push(diff.after);
   else if ("servers" in diff.after) copy.dns = diff.after;
   else if ("address" in diff.after) copy.addresses!.push(diff.after);
   else if ("network" in diff.after) copy.networks!.push(diff.after);
@@ -379,5 +418,104 @@ function networkPlan(
     result: same ? "Unchanged" : networks.length ? "Conflict" : "Create",
     before: networks.length ? networks : null,
     after,
+  };
+}
+
+function staged(
+  s: Snapshot,
+  kind: "hotspot" | "filter" | "nat",
+  input: Record<string, string>,
+) {
+  const { port, name, serverProfile, network } = input;
+  if (typeof port !== "string" || !port || !s.interfaces?.includes(port))
+    throw Error("Choose an enabled interface by exact name.");
+  if (kind === "hotspot") {
+    if (
+      !s.servers ||
+      typeof name !== "string" ||
+      !/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(name) ||
+      typeof serverProfile !== "string" ||
+      !s.serverProfiles?.includes(serverProfile)
+    )
+      throw Error("Check the hotspot name and existing server profile.");
+    const after = { name, port, serverProfile, disabled: "true" };
+    const matches = s.servers.filter(
+      (v) => v.name.toLowerCase() === name.toLowerCase() || v.port === port,
+    );
+    const one = matches[0];
+    return {
+      result: !one
+        ? "Create"
+        : matches.length === 1 &&
+            one.name === name &&
+            one.port === port &&
+            one.serverProfile === serverProfile &&
+            one.disabled === "true"
+          ? "Unchanged"
+          : "Conflict",
+      before: matches,
+      after,
+    };
+  }
+  const nat = kind === "nat";
+  if (!Array.isArray(s.rules)) throw Error("Firewall inspection unavailable.");
+  if (nat) {
+    const r = typeof network === "string" && range(network);
+    if (
+      !r ||
+      r.start !== r.address ||
+      +r.prefix > 30 ||
+      !["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"].some((c) => {
+        const p = range(c)!;
+        return p.start <= r.start && r.end <= p.end;
+      })
+    )
+      throw Error("Use an aligned private source subnet through /30.");
+  }
+  const after: Rule = {
+    chain: nat ? "srcnat" : "forward",
+    action: nat ? "masquerade" : "drop",
+    port,
+    source: nat ? network : "",
+    state: nat ? "" : "invalid",
+    disabled: "true",
+    extra: false,
+  };
+  const chain = s.rules
+    .map((r, i) => ({ ...r, position: i + 1 }))
+    .filter((r) => r.chain === after.chain);
+  const matches = chain.filter(
+    (r) =>
+      r.action === after.action &&
+      r.port === port &&
+      r.source === after.source &&
+      r.state === after.state,
+  );
+  const earlier = chain.filter(
+    (r) =>
+      r.disabled !== "true" &&
+      (!r.port || r.port === port || r.port.startsWith("!")),
+  );
+  const ordering =
+    "Append at table position " +
+    (s.rules.length + 1) +
+    ". Earlier enabled rules in " +
+    after.chain +
+    " that may affect traffic: " +
+    (earlier.map((r) => "#" + r.position + " " + r.action).join(", ") ||
+      "none detected") +
+    ". Check jumps and interface lists manually.";
+  return {
+    result:
+      matches.length === 0
+        ? "Create"
+        : matches.length === 1 &&
+            !matches[0].extra &&
+            matches[0].disabled === "true"
+          ? "Unchanged"
+          : "Conflict",
+    before: chain,
+    after,
+    ordering,
   };
 }

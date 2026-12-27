@@ -1,0 +1,1094 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.privateIP = privateIP;
+exports.transport = transport;
+exports.inspect = inspect;
+const node_https_1 = require("node:https");
+const node_net_1 = require("node:net");
+const promises_1 = require("node:fs/promises");
+class Notice extends Error {
+}
+function privateIP(ip) {
+    return (0, node_net_1.isIPv4)(ip) && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
+}
+async function transport(localPassword) {
+    const { ROUTER_IP: host = "", ROUTER_USER: user, ROUTER_PASSWORD_FILE: file, ROUTER_PORT = "443", ROUTER_CA_FILE, } = process.env;
+    const port = Number(ROUTER_PORT);
+    if (!privateIP(host) ||
+        !user ||
+        (!file && !localPassword) ||
+        !Number.isInteger(port) ||
+        port < 1 ||
+        port > 65535)
+        throw new Notice("Private router connection is not configured on the worker.");
+    const password = localPassword ?? (await (0, promises_1.readFile)(file, "utf8")).replace(/\r?\n$/, "");
+    if (!password)
+        throw new Notice("Missing router secret.");
+    const ca = ROUTER_CA_FILE ? await (0, promises_1.readFile)(ROUTER_CA_FILE) : undefined;
+    return (path) => new Promise((resolve, reject) => {
+        const request = (0, node_https_1.get)({
+            host,
+            port,
+            ca,
+            rejectUnauthorized: true,
+            path: "/rest/" + path,
+            auth: user + ":" + password,
+            signal: AbortSignal.timeout(6000),
+        }, (res) => {
+            res.on("error", reject);
+            if (res.statusCode !== 200) {
+                res.resume();
+                return reject(new Notice(res.statusCode === 401 || res.statusCode === 403
+                    ? "Router denied read access."
+                    : "RouterOS REST unavailable. Check version and HTTPS service."));
+            }
+            let size = 0;
+            const parts = [];
+            res.on("data", (chunk) => {
+                size += chunk.length;
+                if (size > 2_000_000) {
+                    res.destroy(new Error("Response too large"));
+                    return;
+                }
+                parts.push(chunk);
+            });
+            res.on("end", () => {
+                try {
+                    const rows = JSON.parse(Buffer.concat(parts).toString());
+                    if (!Array.isArray(rows)) {
+                        if ((path.startsWith("system/") ||
+                            path.startsWith("ip/dns?") ||
+                            /\/\*[0-9a-f]+$/i.test(path)) &&
+                            rows &&
+                            typeof rows === "object")
+                            return resolve([rows]);
+                        throw new Error();
+                    }
+                    resolve(rows);
+                }
+                catch {
+                    reject(new Notice("Unexpected RouterOS response."));
+                }
+            });
+        });
+        request.on("error", reject);
+    });
+}
+function number(value) {
+    if (!/^\d+$/.test(value) || !Number.isSafeInteger(+value))
+        throw new Notice("Invalid RouterOS metric.");
+    return +value;
+}
+function label(value) {
+    if (typeof value !== "string" || !value.length || value.length > 256)
+        throw new Notice("Incomplete RouterOS response.");
+    return value;
+}
+async function inspect(read, previous, now = Date.now()) {
+    const [r] = await read("system/resource?.proplist=board-name,version,uptime,cpu-load,free-memory,total-memory");
+    if (!/^7\./.test(r?.version))
+        throw new Notice("Monitoring requires RouterOS 7.");
+    const total = number(r["total-memory"]), free = number(r["free-memory"]), cpu = number(r["cpu-load"]);
+    if (!total || free > total || cpu > 100)
+        throw new Notice("Invalid resource usage.");
+    const [[identity], ports, sessions, profiles, queues, dhcp] = await Promise.all([
+        read("system/identity?.proplist=name"),
+        read("interface?.proplist=name,running,rx-byte,tx-byte"),
+        read("ip/hotspot/active?.proplist=uptime"),
+        read("ip/hotspot/user/profile?.proplist=name"),
+        read("queue/simple?.proplist=.id"),
+        read("ip/dhcp-server?.proplist=.id"),
+    ]);
+    const last = previous;
+    const seconds = (now - (last?.time ?? 0)) / 1000;
+    return {
+        time: now,
+        identity: label(identity.name),
+        model: label(r["board-name"]),
+        version: label(r.version),
+        uptime: label(r.uptime),
+        cpu,
+        total,
+        free,
+        active: sessions.length,
+        profiles: profiles.length,
+        queues: queues.length,
+        dhcp: dhcp.length,
+        interfaces: ports.map((port) => {
+            const name = label(port.name), rx = number(port["rx-byte"]), tx = number(port["tx-byte"]);
+            const old = last?.interfaces.find((i) => i.name === name);
+            const rate = (n, before) => before !== undefined && n >= before && seconds > 0 && seconds < 90
+                ? Math.round(((n - before) * 8) / seconds / 1000) / 1000
+                : null;
+            return {
+                name,
+                running: port.running === "true",
+                rx,
+                tx,
+                rxMbps: rate(rx, old?.rx),
+                txMbps: rate(tx, old?.tx),
+            };
+        }),
+    };
+}
+
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.sample = exports.templates = void 0;
+exports.plan = plan;
+exports.simulate = simulate;
+exports.templates = {
+    filter: {
+        title: "Firewall · drop invalid forwards",
+        fields: ["port"],
+        risk: "Stages a disabled rule at the end of forward for invalid connections entering this interface. Earlier accepts and FastTrack can bypass it. Router input stays untouched.",
+    },
+    nat: {
+        title: "NAT · outbound masquerade",
+        fields: ["network", "port"],
+        risk: "Stages a disabled srcnat rule at the end. Verify the egress interface, VPN exemptions and earlier NAT rules before enabling.",
+    },
+    hotspot: {
+        title: "Hotspot server",
+        fields: ["name", "port", "serverProfile"],
+        risk: "Stages a disabled server using an existing server profile. Check DHCP, portal files and independent management access before enabling.",
+    },
+    address: {
+        title: "IPv4 address",
+        fields: ["address", "port"],
+        risk: "Adds a private IPv4 address. Check connected routes and management access before deployment.",
+    },
+    dhcp: {
+        title: "DHCP network",
+        fields: ["network", "gateway", "resolver"],
+        risk: "Provides settings on lease renewal. Does not create a pool or enable a DHCP server.",
+    },
+    dns: {
+        title: "DNS upstream servers",
+        fields: ["primary", "secondary"],
+        risk: "Replaces the static resolver list in the simulation. Check DNS reachability and provider trust. Dynamic resolvers stay unchanged.",
+    },
+    queue: {
+        title: "Simple queue · bandwidth",
+        risk: "Caps total upload and download across the target. Check queue order, dynamic hotspot limits and FastTrack before deployment.",
+        fields: ["name", "target", "upload", "download"],
+    },
+    profile: {
+        title: "Hotspot user profile",
+        risk: "Adds an unused profile. No users are reassigned.",
+        fields: ["name", "upload", "download", "shared"],
+    },
+    identity: {
+        title: "Router identity",
+        risk: "Renaming can disrupt monitoring and scripts that depend on the router name.",
+        fields: ["name"],
+    },
+};
+exports.sample = {
+    version: "7.22.1 (stable)",
+    identity: "Training-RB4011",
+    interfaces: ["bridge-lan", "wan"],
+    rules: [],
+    servers: [],
+    serverProfiles: ["default"],
+    addresses: [
+        {
+            address: "192.168.50.1/24",
+            port: "bridge-lan",
+            disabled: "false",
+            dynamic: "false",
+        },
+    ],
+    networks: [
+        {
+            network: "192.168.40.0/24",
+            gateway: "192.168.40.1",
+            resolver: "1.1.1.1",
+        },
+    ],
+    dns: { servers: "9.9.9.9", doh: false },
+    queues: [
+        {
+            name: "Office",
+            target: "192.168.40.0/24",
+            limit: "5M/10M",
+            disabled: "false",
+            dynamic: "false",
+            parent: "none",
+        },
+    ],
+    profiles: [{ name: "Guest", rate: "2M/5M", shared: "1" }],
+};
+function plan(s, kind, input) {
+    if (!Object.hasOwn(exports.templates, kind) ||
+        Object.keys(input).some((k) => !exports.templates[kind].fields.includes(k)))
+        throw Error("Unsupported template or field.");
+    if (typeof s.version !== "string" ||
+        !/^7\.22\.1(?: \(stable\))?$/.test(s.version))
+        throw Error("Revision 1 supports RouterOS 7.22.1 stable only.");
+    if (typeof s.identity !== "string" ||
+        !s.identity ||
+        !Array.isArray(s.profiles) ||
+        s.profiles.some((p) => typeof p.name !== "string" ||
+            !p.name ||
+            typeof p.rate !== "string" ||
+            typeof p.shared !== "string" ||
+            !/^\d+$/.test(p.shared)))
+        throw Error("Incomplete inspection. Check profile fields and read access.");
+    if (kind === "filter" || kind === "nat" || kind === "hotspot")
+        return staged(s, kind, input);
+    if (kind === "dns" || kind === "address" || kind === "dhcp")
+        return networkPlan(s, kind, input);
+    const { name, upload, download, shared } = input;
+    if (typeof name !== "string" ||
+        !/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(name))
+        throw Error("Use 1–40 letters, digits, underscores or hyphens. Start with a letter or digit.");
+    if (kind === "identity")
+        return {
+            result: name === s.identity ? "Unchanged" : "Rename",
+            before: s.identity,
+            after: name,
+        };
+    if (!(kind === "queue" ? [upload, download] : [upload, download, shared]).every((v) => typeof v === "string" && /^[1-9]\d{0,2}$/.test(v)))
+        throw Error("Rates and shared users must be whole numbers from 1 to 999.");
+    if (kind === "queue")
+        return queuePlan(s.queues, name, input.target, upload + "M/" + download + "M");
+    const after = { name, rate: upload + "M/" + download + "M", shared };
+    const matches = s.profiles.filter((p) => p.name.toLowerCase() === name.toLowerCase());
+    const before = matches[0];
+    const result = !before
+        ? "Create"
+        : matches.length === 1 &&
+            before.name === name &&
+            before.rate === after.rate &&
+            before.shared === shared
+            ? "Unchanged"
+            : "Conflict";
+    return { result, before: matches.length ? matches : null, after };
+}
+function simulate(source, kind, input) {
+    const diff = plan(source, kind, input);
+    if (!["Create", "Rename", "Update"].includes(diff.result))
+        throw Error("No permitted change.");
+    const backup = structuredClone(source);
+    const copy = structuredClone(backup);
+    if (typeof diff.after === "string")
+        copy.identity = diff.after;
+    else if ("chain" in diff.after)
+        copy.rules.push(diff.after);
+    else if ("serverProfile" in diff.after)
+        copy.servers.push(diff.after);
+    else if ("servers" in diff.after)
+        copy.dns = diff.after;
+    else if ("address" in diff.after)
+        copy.addresses.push(diff.after);
+    else if ("network" in diff.after)
+        copy.networks.push(diff.after);
+    else if ("target" in diff.after)
+        copy.queues.push(diff.after);
+    else
+        copy.profiles.push(diff.after);
+    if (plan(copy, kind, input).result !== "Unchanged")
+        throw Error("Verification failed");
+    return { backup, copy };
+}
+// Arithmetic ranges avoid signed 32-bit comparisons for high IPv4 addresses.
+function range(value) {
+    const [ip, prefix = "32", ...extra] = value.split("/");
+    const octets = ip.split(".");
+    if (extra.length ||
+        !/^(0|[1-9]\d?)$/.test(prefix) ||
+        Number(prefix) > 32 ||
+        octets.length !== 4 ||
+        octets.some((n) => !/^(0|[1-9]\d{0,2})$/.test(n) || Number(n) > 255))
+        return null;
+    const address = octets.reduce((n, x) => n * 256 + Number(x), 0);
+    const size = 2 ** (32 - Number(prefix));
+    const start = Math.floor(address / size) * size;
+    return { start, end: start + size - 1, address, ip, prefix };
+}
+function queuePlan(rows, name, target, limit) {
+    if (!Array.isArray(rows))
+        throw Error("Download the updated connector and pair again to inspect queues.");
+    const proposed = typeof target === "string" && range(target);
+    if (!proposed ||
+        proposed.start !== proposed.address ||
+        Number(proposed.prefix) < 8 ||
+        proposed.start < 2 ** 24 ||
+        proposed.start >= 224 * 2 ** 24 ||
+        Math.floor(proposed.start / 2 ** 24) === 127)
+        throw Error("Enter an IPv4 host or aligned network from /8 to /32, e.g. 192.168.50.0/24.");
+    const after = {
+        name,
+        target: proposed.ip + "/" + proposed.prefix,
+        limit,
+        parent: "none",
+        disabled: "false",
+        dynamic: "false",
+    };
+    const matches = rows.filter((row) => {
+        if (!row ||
+            typeof row.name !== "string" ||
+            !row.name ||
+            typeof row.target !== "string")
+            throw Error("Incomplete queue inspection.");
+        const ranges = row.target.split(",").map((x) => range(x.trim()));
+        if (ranges.some((r) => !r))
+            throw Error("Queue " +
+                row.name +
+                " has an unsupported target. Review it in WinBox before proceeding.");
+        return (row.name.toLowerCase() === name.toLowerCase() ||
+            ranges.some((r) => r && r.start <= proposed.end && proposed.start <= r.end));
+    });
+    const one = matches[0];
+    const same = matches.length === 1 &&
+        one.name === name &&
+        one.target === after.target &&
+        one.limit === limit &&
+        one.parent === "none" &&
+        one.disabled === "false" &&
+        one.dynamic === "false";
+    return {
+        result: !matches.length ? "Create" : same ? "Unchanged" : "Conflict",
+        before: matches.length ? matches : null,
+        after,
+    };
+}
+function host(text) {
+    const r = typeof text === "string" && !text.includes("/") && range(text);
+    if (!r ||
+        r.address < 2 ** 24 ||
+        r.address >= 224 * 2 ** 24 ||
+        Math.floor(r.address / 2 ** 24) === 127)
+        throw Error("Enter a valid unicast IPv4 address.");
+    return r.address;
+}
+function networkPlan(s, kind, input) {
+    if (kind === "dns") {
+        const { primary, secondary } = input;
+        host(primary);
+        if (secondary !== "")
+            host(secondary);
+        if (primary === secondary)
+            throw Error("Choose distinct DNS servers.");
+        if (typeof s.dns?.servers !== "string" || s.dns.doh !== false)
+            throw Error("Check DNS access and DNS over HTTPS settings. This template requires standard DNS.");
+        const after = {
+            servers: [primary, secondary].filter(Boolean).join(","),
+            doh: false,
+        };
+        return {
+            result: s.dns.servers === after.servers ? "Unchanged" : "Update",
+            before: s.dns,
+            after,
+        };
+    }
+    const { address, port, network, gateway, resolver } = input;
+    const value = kind === "address" ? address : network;
+    const r = typeof value === "string" && range(value);
+    if (!r ||
+        +r.prefix < 8 ||
+        +r.prefix > 30 ||
+        !["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"].some((c) => {
+            const p = range(c);
+            return p.start <= r.start && r.end <= p.end;
+        }))
+        throw Error("Use a private IPv4 network with an explicit /8 to /30 prefix.");
+    if (!Array.isArray(s.addresses) ||
+        !Array.isArray(s.networks) ||
+        !Array.isArray(s.interfaces))
+        throw Error("Incomplete network inspection.");
+    const overlaps = (text) => {
+        const existing = typeof text === "string" && text.includes("/") && range(text);
+        if (!existing)
+            throw Error("Cannot verify an existing network.");
+        return existing.start <= r.end && existing.end >= r.start;
+    };
+    const addresses = s.addresses.filter((a) => overlaps(a.address));
+    const networks = s.networks.filter((n) => overlaps(n.network));
+    if (kind === "address") {
+        if (r.address === r.start || r.address === r.end)
+            throw Error("Use a host address, not the network or broadcast address.");
+        if (typeof port !== "string" || !port || !s.interfaces.includes(port))
+            throw Error("Choose an existing enabled interface. Sample interface: bridge-lan.");
+        const after = { address, port, disabled: "false", dynamic: "false" };
+        const a = addresses[0];
+        const same = addresses.length === 1 &&
+            a.address === address &&
+            a.port === port &&
+            a.disabled === "false" &&
+            a.dynamic === "false";
+        const matches = [...addresses, ...networks];
+        return {
+            result: same ? "Unchanged" : matches.length ? "Conflict" : "Create",
+            before: matches.length ? matches : null,
+            after,
+        };
+    }
+    if (r.address !== r.start)
+        throw Error("Enter the network boundary for DHCP.");
+    const g = host(gateway);
+    const d = host(resolver);
+    if (d === r.start || d === r.end)
+        throw Error("Client DNS cannot use the network or broadcast address.");
+    if (g <= r.start ||
+        g >= r.end ||
+        addresses.length !== 1 ||
+        addresses[0].disabled !== "false" ||
+        addresses[0].dynamic !== "false" ||
+        addresses[0].address !== gateway + "/" + r.prefix ||
+        !s.interfaces.includes(addresses[0].port))
+        throw Error("Gateway must match one enabled static router address on this exact subnet.");
+    const after = { network, gateway, resolver };
+    const n = networks[0];
+    const same = networks.length === 1 &&
+        n.network === network &&
+        n.gateway === gateway &&
+        n.resolver === resolver;
+    return {
+        result: same ? "Unchanged" : networks.length ? "Conflict" : "Create",
+        before: networks.length ? networks : null,
+        after,
+    };
+}
+function staged(s, kind, input) {
+    const { port, name, serverProfile, network } = input;
+    if (typeof port !== "string" || !port || !s.interfaces?.includes(port))
+        throw Error("Choose an enabled interface by exact name.");
+    if (kind === "hotspot") {
+        if (!s.servers ||
+            typeof name !== "string" ||
+            !/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(name) ||
+            typeof serverProfile !== "string" ||
+            !s.serverProfiles?.includes(serverProfile))
+            throw Error("Check the hotspot name and existing server profile.");
+        const after = { name, port, serverProfile, disabled: "true" };
+        const matches = s.servers.filter((v) => v.name.toLowerCase() === name.toLowerCase() || v.port === port);
+        const one = matches[0];
+        return {
+            result: !one
+                ? "Create"
+                : matches.length === 1 &&
+                    one.name === name &&
+                    one.port === port &&
+                    one.serverProfile === serverProfile &&
+                    one.disabled === "true"
+                    ? "Unchanged"
+                    : "Conflict",
+            before: matches,
+            after,
+        };
+    }
+    const nat = kind === "nat";
+    if (!Array.isArray(s.rules))
+        throw Error("Firewall inspection unavailable.");
+    if (nat) {
+        const r = typeof network === "string" && range(network);
+        if (!r ||
+            r.start !== r.address ||
+            +r.prefix > 30 ||
+            !["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"].some((c) => {
+                const p = range(c);
+                return p.start <= r.start && r.end <= p.end;
+            }))
+            throw Error("Use an aligned private source subnet through /30.");
+    }
+    const after = {
+        chain: nat ? "srcnat" : "forward",
+        action: nat ? "masquerade" : "drop",
+        port,
+        source: nat ? network : "",
+        state: nat ? "" : "invalid",
+        disabled: "true",
+        extra: false,
+    };
+    const chain = s.rules
+        .map((r, i) => ({ ...r, position: i + 1 }))
+        .filter((r) => r.chain === after.chain);
+    const matches = chain.filter((r) => r.action === after.action &&
+        r.port === port &&
+        r.source === after.source &&
+        r.state === after.state);
+    const earlier = chain.filter((r) => r.disabled !== "true" &&
+        (!r.port || r.port === port || r.port.startsWith("!")));
+    const ordering = "Append at table position " +
+        (s.rules.length + 1) +
+        ". Earlier enabled rules in " +
+        after.chain +
+        " that may affect traffic: " +
+        (earlier.map((r) => "#" + r.position + " " + r.action).join(", ") ||
+            "none detected") +
+        ". Check jumps and interface lists manually.";
+    return {
+        result: matches.length === 0
+            ? "Create"
+            : matches.length === 1 &&
+                !matches[0].extra &&
+                matches[0].disabled === "true"
+                ? "Unchanged"
+                : "Conflict",
+        before: chain,
+        after,
+        ordering,
+    };
+}
+
+async function configurationRead(read, url) {
+  const req = { method: "GET", url };
+  function finish(status, data) {
+    if (status !== 200) throw Error("Inspection failed");
+    return data;
+  }
+  if (req.method === "GET" && (req.url === "/network" || req.url === "/dns")) {
+    try {
+      const [resources, identities] = await Promise.all([
+        read("system/resource?.proplist=version"),
+        read("system/identity?.proplist=name"),
+      ]);
+      if (resources.length !== 1 || identities.length !== 1) return finish(503);
+      const meta = {
+        version: resources[0].version,
+        identity: identities[0].name,
+        profiles: [],
+      };
+      if (req.url === "/dns") {
+        const rows = await read("ip/dns?.proplist=servers,use-doh-server");
+        if (rows.length !== 1 || typeof rows[0].servers !== "string")
+          return finish(503);
+        return finish(200, {
+          ...meta,
+          dns: {
+            servers: rows[0].servers,
+            doh: Boolean(rows[0]["use-doh-server"]),
+          },
+        });
+      }
+      const [ports, addresses, networks] = await Promise.all([
+        read("interface?.proplist=name,disabled"),
+        read("ip/address?.proplist=address,interface,disabled,dynamic"),
+        read("ip/dhcp-server/network?.proplist=address,gateway,dns-server"),
+      ]);
+      return finish(200, {
+        ...meta,
+        interfaces: ports
+          .filter((p) => p.disabled === "false")
+          .map((p) => p.name),
+        addresses: addresses.map((a) => ({
+          address: a.address,
+          port: a.interface,
+          disabled: a.disabled,
+          dynamic: a.dynamic,
+        })),
+        networks: networks.map((n) => ({
+          network: n.address,
+          gateway: n.gateway,
+          resolver: n["dns-server"],
+        })),
+      });
+    } catch {
+      return finish(503);
+    }
+  }
+  if (
+    req.method === "GET" &&
+    (req.url === "/configuration" || req.url === "/queues")
+  ) {
+    try {
+      const queueMode = req.url === "/queues";
+      const [resources, identities, rows] = await Promise.all([
+        read("system/resource?.proplist=version"),
+        read("system/identity?.proplist=name"),
+        read(
+          queueMode
+            ? "queue/simple?.proplist=name,target,max-limit,parent,disabled,dynamic"
+            : "ip/hotspot/user/profile?.proplist=name,rate-limit,shared-users",
+        ),
+      ]);
+      if (resources.length !== 1 || identities.length !== 1) return finish(503);
+      return finish(200, {
+        version: resources[0].version,
+        identity: identities[0].name,
+        queues: queueMode
+          ? rows.map((row) => ({
+              name: row.name,
+              target: row.target,
+              limit: row["max-limit"],
+              parent: row.parent,
+              disabled: row.disabled,
+              dynamic: row.dynamic,
+            }))
+          : undefined,
+        profiles: queueMode
+          ? []
+          : rows.map((row) => ({
+              name: row.name,
+              rate: row["rate-limit"] ?? "",
+              shared: row["shared-users"],
+            })),
+      });
+    } catch {
+      return finish(503);
+    }
+  }
+  if (!["/filter", "/nat", "/hotspot"].includes(url))
+    throw Error("Unsupported inspection");
+  const [resources, identities, ports] = await Promise.all([
+    read("system/resource?.proplist=version"),
+    read("system/identity?.proplist=name"),
+    read("interface?.proplist=name,disabled"),
+  ]);
+  if (resources.length !== 1 || identities.length !== 1)
+    throw Error("Missing identity");
+  const meta = {
+    version: resources[0].version,
+    identity: identities[0].name,
+    profiles: [],
+    interfaces: ports.filter((p) => p.disabled === "false").map((p) => p.name),
+  };
+  if (url === "/hotspot") {
+    const [servers, profiles] = await Promise.all([
+      read("ip/hotspot?.proplist=name,interface,profile,disabled"),
+      read("ip/hotspot/profile?.proplist=name"),
+    ]);
+    return {
+      ...meta,
+      serverProfiles: profiles.map((p) => p.name),
+      servers: servers.map((v) => ({
+        name: v.name,
+        port: v.interface,
+        serverProfile: v.profile,
+        disabled: v.disabled,
+      })),
+    };
+  }
+  const nat = url === "/nat";
+  const rows = await read(nat ? "ip/firewall/nat" : "ip/firewall/filter");
+  const direction = nat ? "out-interface" : "in-interface";
+  const known = [
+    ".id",
+    "chain",
+    "action",
+    direction,
+    "src-address",
+    "connection-state",
+    "disabled",
+    "comment",
+    "bytes",
+    "packets",
+    "log",
+    "log-prefix",
+    "invalid",
+    "dynamic",
+  ];
+  return {
+    ...meta,
+    rules: rows.map((r) => {
+      if (!r.chain || !r.action || !["true", "false"].includes(r.disabled))
+        throw Error("Malformed rule");
+      return {
+        chain: r.chain,
+        action: r.action,
+        port: r[direction] ?? "",
+        source: r["src-address"] ?? "",
+        state: r["connection-state"] ?? "",
+        disabled: r.disabled,
+        extra:
+          ["log", "invalid", "dynamic"].some((k) => r[k] === "true") ||
+          Object.keys(r).some((k) => !known.includes(k)),
+      };
+    }),
+  };
+}
+
+// Standalone terminal entry point. No HTTP listener or browser write route.
+const fs = require("node:fs"),
+  os = require("node:os"),
+  path = require("node:path");
+const { randomUUID } = require("node:crypto");
+const { isDeepStrictEqual: equal } = require("node:util");
+const routes = {
+  profile: [
+    "/configuration",
+    "ip/hotspot/user/profile",
+    (v) => ({ name: v.name, "rate-limit": v.rate, "shared-users": v.shared }),
+  ],
+  identity: ["/configuration", "system/identity", (v) => ({ name: v })],
+  dns: ["/dns", "ip/dns", (v) => ({ servers: v.servers })],
+  address: [
+    "/network",
+    "ip/address",
+    (v) => ({ address: v.address, interface: v.port }),
+  ],
+  dhcp: [
+    "/network",
+    "ip/dhcp-server/network",
+    (v) => ({
+      address: v.network,
+      gateway: v.gateway,
+      "dns-server": v.resolver,
+    }),
+  ],
+  queue: [
+    "/queues",
+    "queue/simple",
+    (v) => ({ name: v.name, target: v.target, "max-limit": v.limit }),
+  ],
+  hotspot: [
+    "/hotspot",
+    "ip/hotspot",
+    (v) => ({
+      name: v.name,
+      interface: v.port,
+      profile: v.serverProfile,
+      disabled: "true",
+    }),
+  ],
+  filter: [
+    "/filter",
+    "ip/firewall/filter",
+    (v) => ({
+      chain: "forward",
+      action: "drop",
+      "connection-state": "invalid",
+      "in-interface": v.port,
+      disabled: "true",
+    }),
+  ],
+  nat: [
+    "/nat",
+    "ip/firewall/nat",
+    (v) => ({
+      chain: "srcnat",
+      action: "masquerade",
+      "out-interface": v.port,
+      "src-address": v.source,
+      disabled: "true",
+    }),
+  ],
+};
+function ensure(ok, message) {
+  if (!ok) throw Error(message);
+}
+const normalized = (v) => JSON.parse(JSON.stringify(v));
+async function executeRecipe(recipe, io) {
+  const { kind, input, at, snapshot } = recipe;
+  ensure(
+    recipe.revision === 1 &&
+      Object.hasOwn(routes, kind) &&
+      typeof kind === "string" &&
+      input &&
+      Object.getPrototypeOf(input) === Object.prototype,
+    "Invalid recipe",
+  );
+  const [url, menu, fields] = routes[kind];
+  const inspectNow = async () =>
+    normalized(await configurationRead(io.read, url));
+  const checkTime = () =>
+    ensure(
+      Number.isSafeInteger(at) && at <= Date.now() && Date.now() - at < 600000,
+      "Plan expired. Inspect again.",
+    );
+  checkTime();
+  const baseline = await inspectNow();
+  ensure(equal(snapshot, baseline), "Router state changed.");
+  const diff = plan(baseline, kind, input);
+  const expected = normalized(simulate(baseline, kind, input).copy);
+  const add = diff.result === "Create";
+  const marker = "TikControl-" + io.id;
+  const body = fields(diff.after);
+  if (add) body.comment = marker;
+  const summary = {
+    identity: baseline.identity,
+    version: baseline.version,
+    kind,
+    revision: 1,
+    diff,
+    risk: exports.templates[kind].risk,
+    prerequisite:
+      "Isolated lab only. Verify independent console access, backup space, router identity and no concurrent operators before confirming.",
+  };
+  io.log("review", summary);
+  if (!(await io.confirm("APPLY", summary))) return io.log("cancelled");
+  checkTime();
+  ensure(equal(await inspectNow(), baseline), "Approval invalidated.");
+  async function backup(suffix) {
+    const name = marker + suffix;
+    const file = "file?name=" + name + ".backup&.proplist=name,size";
+    ensure((await io.read(file)).length === 0, "Backup filename in use.");
+    io.log("backup-started", { name });
+    await io.send("POST", "system/backup/save", {
+      name,
+      password: io.key,
+      encryption: "aes-sha256",
+      "dont-encrypt": "false",
+    });
+    const rows = await io.read(file);
+    ensure(
+      rows.length === 1 &&
+        rows[0].name === name + ".backup" &&
+        /^\d+$/.test(rows[0].size) &&
+        +rows[0].size > 0,
+      "Backup file not confirmed.",
+    );
+    io.log("backup-present", { name: rows[0].name, size: rows[0].size });
+    ensure(
+      await io.confirm("COPIED", {
+        file: rows[0].name,
+        size: rows[0].size,
+        instruction:
+          "Download this encrypted backup in WinBox and compare the byte count before continuing.",
+      }),
+      "Backup copy not confirmed.",
+    );
+  }
+  await backup("-before");
+  checkTime();
+  ensure(equal(await inspectNow(), baseline), "State changed during backup.");
+  io.log("applying", { menu, body });
+  const response = await io.send(
+    add ? "PUT" : "POST",
+    add ? menu : menu + "/set",
+    body,
+  );
+  let id, created;
+  async function readCreated() {
+    const rows = await io.read(menu + "/" + id);
+    ensure(
+      rows.length === 1 && rows[0][".id"] === id && rows[0].comment === marker,
+      "Created resource identity unclear.",
+    );
+    const { bytes, packets, ...stable } = rows[0];
+    return stable;
+  }
+  if (add) {
+    id = response?.[".id"];
+    ensure(
+      typeof id === "string" && /^\*[0-9a-f]+$/i.test(id),
+      "Missing created ID. Inspect manually.",
+    );
+    created = await readCreated();
+    ensure(
+      Object.entries(body).every(([k, v]) => created[k] === v),
+      "Created fields differ. Inspect manually.",
+    );
+  }
+  ensure(
+    equal(await inspectNow(), expected),
+    "Post-check differs. Inspect manually.",
+  );
+  io.log("verified", { menu, id });
+  const undo = add
+    ? { deleteId: id, menu, createdFields: body }
+    : { menu, restore: fields(diff.before) };
+  if (!(await io.confirm(add ? "DELETE" : "RESTORE", undo)))
+    return io.log("kept");
+  async function safeUndo() {
+    ensure(
+      equal(await inspectNow(), expected),
+      "State changed. Reversal blocked.",
+    );
+    if (!add) return;
+    ensure(
+      equal(await readCreated(), created),
+      "Object changed. Reversal blocked.",
+    );
+    if (kind === "profile") {
+      for (const endpoint of ["ip/hotspot/user", "ip/hotspot/user/profile"]) {
+        const field = endpoint.endsWith("/user") ? "profile" : "name";
+        const refs = await io.read(endpoint + "?.proplist=" + field);
+        ensure(
+          endpoint.endsWith("/user")
+            ? refs.every((r) => r.profile && r.profile !== body.name)
+            : refs.filter((r) => r.name === body.name).length === 1,
+          "Profile references unclear.",
+        );
+      }
+      ensure(
+        (await io.read("ip/hotspot/active?.proplist=.id")).length === 0,
+        "Active sessions. Review profile references manually.",
+      );
+    }
+    if (kind === "queue")
+      ensure(
+        (await io.read("queue/simple?.proplist=parent")).every(
+          (r) => r.parent && r.parent !== body.name,
+        ),
+        "Queue has possible children.",
+      );
+  }
+  await safeUndo();
+  await backup("-rollback");
+  await safeUndo();
+  io.log("reversing", undo);
+  if (add) await io.send("DELETE", menu + "/" + id);
+  else await io.send("POST", menu + "/set", undo.restore);
+  ensure(equal(await inspectNow(), baseline), "Rollback not verified.");
+  io.log("restored");
+}
+module.exports.executeRecipe = executeRecipe;
+
+async function prompt(label, secret = false) {
+  process.stdout.write(label + " ");
+  const output = secret
+    ? new (require("node:stream").Writable)({
+        write(c, e, done) {
+          done();
+        },
+      })
+    : process.stdout;
+  const rl = require("node:readline/promises").createInterface({
+    input: process.stdin,
+    output,
+    terminal: true,
+  });
+  try {
+    return await rl.question("");
+  } finally {
+    rl.close();
+    if (secret) console.log();
+  }
+}
+function sender(password, ca) {
+  const { ROUTER_IP: host, ROUTER_USER: user, ROUTER_PORT: port } = process.env;
+  return (method, endpoint, data) =>
+    new Promise((resolve, reject) => {
+      const req = require("node:https").request(
+        {
+          host,
+          port,
+          method,
+          ca,
+          rejectUnauthorized: true,
+          auth: user + ":" + password,
+          path: "/rest/" + endpoint,
+          headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(30000),
+        },
+        (res) => {
+          let text = "";
+          res.on("error", reject);
+          res.on("data", (chunk) => {
+            text += chunk;
+            if (text.length > 1000000) res.destroy(Error("Large response"));
+          });
+          res.on("end", () => {
+            if (res.statusCode < 200 || res.statusCode >= 300)
+              return reject(Error("Router returned HTTP " + res.statusCode));
+            try {
+              resolve(text ? JSON.parse(text) : {});
+            } catch {
+              reject(Error("Invalid response"));
+            }
+          });
+        },
+      );
+      req.on("error", reject);
+      req.end(data ? JSON.stringify(data) : undefined);
+    });
+}
+async function main() {
+  ensure(
+    process.stdin.isTTY && process.stdout.isTTY && process.argv.length === 3,
+    "Run interactively with one plan JSON file.",
+  );
+  const recipe = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+  const host = (process.env.ROUTER_IP =
+    (await prompt("Private router IP [10.10.10.1]")).trim() || "10.10.10.1");
+  ensure(privateIP(host), "Private IPv4 required.");
+  process.env.ROUTER_PORT = (await prompt("HTTPS port [443]")).trim() || "443";
+  const actor = (process.env.ROUTER_USER = (
+    await prompt("Separate operator username")
+  ).trim());
+  ensure(actor && !actor.includes(":"), "Operator required.");
+  const file = (process.env.ROUTER_CA_FILE =
+    (
+      await prompt("CA file [C:\\TikControl\\certificates\\TikControl-CA.crt]")
+    ).trim() || "C:\\TikControl\\certificates\\TikControl-CA.crt");
+  const password = await prompt("Operator password (hidden)", true);
+  const read = await transport(password);
+  const send = sender(password, fs.readFileSync(file));
+  const key = await prompt(
+    "New backup passphrase (hidden, store securely)",
+    true,
+  );
+  ensure(
+    key.length >= 16 &&
+      key !== password &&
+      key === (await prompt("Repeat backup passphrase", true)),
+    "Use a distinct matching passphrase of at least 16 characters.",
+  );
+  const id = randomUUID();
+  const dir = path.join(os.homedir(), ".tikcontrol");
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const lock = path.join(dir, host + ".lock");
+  const handle = fs.openSync(lock, "wx", 0o600);
+  const audit = path.join(dir, id + ".jsonl");
+  console.log("Private audit log", audit);
+  const log = (status, details) => {
+    console.log(status);
+    fs.appendFileSync(
+      audit,
+      JSON.stringify({
+        id,
+        host,
+        actor,
+        time: new Date().toISOString(),
+        status,
+        details,
+      }) + "\n",
+      { mode: 0o600, flush: true },
+    );
+  };
+  async function confirm(action, details) {
+    console.log(JSON.stringify({ host, actor, ...details }, null, 2));
+    if (action === "COPIED") {
+      const file = (await prompt("Full local path to the downloaded backup:"))
+        .trim()
+        .replace(/^"|"$/g, "");
+      const stat = fs.lstatSync(file);
+      ensure(
+        stat.isFile() &&
+          path.basename(file) === details.file &&
+          stat.size === Number(details.size),
+        "Backup name or size mismatch.",
+      );
+      log("local-copy-checked", { file: details.file, size: stat.size });
+    }
+    const phrase = action + " " + host + " " + id.slice(0, 6);
+    return (
+      (await prompt("Type " + phrase + " to confirm, or Enter to decline:")) ===
+      phrase
+    );
+  }
+  let uncertain = false;
+  try {
+    await executeRecipe(recipe, {
+      id,
+      read,
+      key,
+      confirm,
+      log,
+      send: async (...args) => {
+        uncertain = true;
+        return send(...args);
+      },
+    });
+    uncertain = false;
+  } catch (e) {
+    log(uncertain ? "unknown-review-required" : "blocked");
+    throw e;
+  } finally {
+    fs.closeSync(handle);
+    if (!uncertain) fs.unlinkSync(lock);
+    else
+      console.error(
+        "Do not retry. Check the audit log, router and backups before removing",
+        lock,
+      );
+  }
+}
+if (require.main === module)
+  main().catch((e) => {
+    console.error("Stopped.", e.code || e.message);
+    process.exitCode = 1;
+  });
