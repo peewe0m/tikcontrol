@@ -12,7 +12,7 @@ class Notice extends Error {
 function privateIP(ip) {
     return (0, node_net_1.isIPv4)(ip) && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
 }
-async function transport(localPassword, settings = process.env) {
+async function transport(localPassword, settings = process.env, verifiedCA) {
     const { ROUTER_IP: host = "", ROUTER_USER: user, ROUTER_PASSWORD_FILE: file, ROUTER_PORT = "443", ROUTER_CA_FILE, } = settings;
     const port = Number(ROUTER_PORT);
     if (!privateIP(host) ||
@@ -25,7 +25,7 @@ async function transport(localPassword, settings = process.env) {
     const password = localPassword ?? (await (0, promises_1.readFile)(file, "utf8")).replace(/\r?\n$/, "");
     if (!password)
         throw new Notice("Missing router secret.");
-    const ca = ROUTER_CA_FILE ? await (0, promises_1.readFile)(ROUTER_CA_FILE) : undefined;
+    const ca = verifiedCA ?? (ROUTER_CA_FILE ? await (0, promises_1.readFile)(ROUTER_CA_FILE) : undefined);
     return (path) => new Promise((resolve, reject) => {
         const request = (0, node_https_1.get)({
             host,
@@ -617,7 +617,7 @@ function startup(remove) {
   console.log(
     remove
       ? "Startup shortcut removed."
-      : "Shortcut installed for this Windows account. At sign-in, confirm settings and enter the read-only password locally.",
+      : "Shortcut installed for this Windows account. At sign-in, choose Connect to dashboard to use the saved profile.",
   );
 }
 
@@ -794,6 +794,175 @@ async function labTest(read) {
   }
 }
 
+const controllerForm="$ErrorActionPreference = 'Stop'\nAdd-Type -AssemblyName System.Windows.Forms\nAdd-Type -AssemblyName System.Drawing\n[Windows.Forms.Application]::EnableVisualStyles()\n$state = [Console]::In.ReadToEnd() | ConvertFrom-Json\n$f = New-Object Windows.Forms.Form\n$f.Text = 'TikControl | Windows controller'\n$f.StartPosition = 'CenterScreen'\n$f.ClientSize = New-Object Drawing.Size(560,575)\n$f.FormBorderStyle = 'FixedDialog'\n$f.MaximizeBox = $false\n$f.BackColor = [Drawing.ColorTranslator]::FromHtml('#191935')\n$f.ForeColor = [Drawing.Color]::White\n$f.Font = New-Object Drawing.Font('Segoe UI',10)\nfunction Control($kind,$text,$x,$y,$w,$h) {\n  $c = New-Object (\"Windows.Forms.\"+$kind)\n  $c.Text = $text\n  $c.SetBounds($x,$y,$w,$h)\n  $f.Controls.Add($c)\n  return $c\n}\n$title = Control Label 'TikControl' 28 18 490 43\n$title.Font = New-Object Drawing.Font('Segoe UI',21,[Drawing.FontStyle]::Bold)\n$sub = Control Label 'Read-only router connection' 30 66 500 25\n$sub.ForeColor = [Drawing.Color]::LightSteelBlue\nif ($state.saved) { $sub.Text = 'Saved on this Windows account. Leave password blank to reuse.' }\n$null = Control Label 'Router address' 30 105 325 22\n$ip = Control TextBox $state.ip 30 130 330 30\n$null = Control Label 'HTTPS port' 380 105 150 22\n$port = Control TextBox $state.port 380 130 150 30\n$null = Control Label 'Read-only username' 30 175 245 22\n$user = Control TextBox $state.user 30 200 240 30\n$null = Control Label 'Router password' 290 175 240 22\n$pw = Control TextBox '' 290 200 240 30\n$pw.UseSystemPasswordChar = $true\n$null = Control Label 'Public CA certificate' 30 245 470 23\n$ca = Control TextBox $state.ca 30 270 402 30\n$browse = Control Button 'Browse' 440 268 90 31\n$browse.Add_Click({\n  $dialog = New-Object Windows.Forms.OpenFileDialog\n  $dialog.Filter = 'Certificate (*.crt, *.pem, *.cer)|*.crt;*.pem;*.cer'\n  if ($dialog.ShowDialog() -eq 'OK') { $ca.Text = $dialog.FileName }\n  $dialog.Dispose()\n})\n$save = Control CheckBox 'Remember on this PC with Windows encryption' 30 310 510 30\n$save.Checked = $true\n$null = Control Label 'Action' 30 355 330 22\n$action = Control ComboBox '' 30 380 330 30\n$action.DropDownStyle = 'DropDownList'\n$action.Items.AddRange([object[]]@('Connect to dashboard','Run diagnostics','Coin and voucher test','Endurance test','Acceptance report','Start at Windows sign-in','Remove from Windows startup'))\n$action.SelectedIndex = 0\n$null = Control Label 'Minutes' 380 355 140 22\n$minutes = Control NumericUpDown '' 380 380 150 30\n$minutes.Maximum = 10080\n$minutes.Minimum = 1\n$minutes.Value = 60\n$minutes.Enabled = $false\n$action.Add_SelectedIndexChanged({$minutes.Enabled = ($action.SelectedIndex -eq 3)})\n$tip = Control Label 'Use a dedicated read-only account. Keep the terminal open while connected.' 30 430 500 48\n$tip.ForeColor = [Drawing.Color]::LightSteelBlue\n$forget = Control Button 'Forget saved profile' 30 502 175 42\n$forget.Enabled = [bool]$state.exists\n$forget.Add_Click({\n if ([Windows.Forms.MessageBox]::Show('Remove this saved connection from this PC?', 'TikControl','YesNo','Question') -eq 'Yes') {\n   $f.DialogResult = 'Abort'\n }\n})\n$go = Control Button 'Continue' 317 502 213 42\n$go.FlatStyle = 'Flat'\n$go.FlatAppearance.BorderSize = 0\n$go.BackColor = [Drawing.ColorTranslator]::FromHtml('#6a55eb')\n$go.DialogResult = 'OK'\n$f.AcceptButton = $go\n$f.Add_Shown({ if ($state.saved) { $go.Focus() | Out-Null } else { $pw.Focus() | Out-Null } })\n$result = $f.ShowDialog()\nif ($result -eq 'Abort') { [Console]::Write('{\"forget\":true}') }\nif ($result -eq 'OK') {\n  $outputData = @{ip=$ip.Text.Trim();port=$port.Text.Trim();user=$user.Text.Trim();ca=$ca.Text.Trim();password=$pw.Text;save=$save.Checked;action=$action.SelectedIndex;minutes=[int]$minutes.Value}\n  [Console]::Write(($outputData | ConvertTo-Json -Compress))\n}\n$f.Dispose()\n";
+// Windows-only local profile. No password in command arguments, URLs or environment.
+function winCall(script, input, gui = false) {
+  const exe = require("node:path").join(
+    process.env.SystemRoot,
+    "System32",
+    "WindowsPowerShell",
+    "v1.0",
+    "powershell.exe",
+  );
+  const prelude =
+    "$ErrorActionPreference='Stop';[Console]::InputEncoding=[Text.UTF8Encoding]::new($false);[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);";
+  const command = Buffer.from(prelude + script, "utf16le").toString("base64");
+  const r = require("node:child_process").spawnSync(
+    exe,
+    [
+      "-NoLogo",
+      "-NoProfile",
+      "-NonInteractive",
+      "-STA",
+      "-EncodedCommand",
+      command,
+    ],
+    { input, encoding: "utf8", windowsHide: true },
+  );
+  if (r.status !== 0)
+    throw Error(
+      gui
+        ? "Windows could not display the setup form."
+        : "Windows could not protect or open the local profile.",
+    );
+  return r.stdout.trim();
+}
+function protectProfile(value, decrypt) {
+  return winCall(
+    `Add-Type -AssemblyName System.Security
+ $payload=[Convert]::FromBase64String([Console]::In.ReadToEnd())
+ $result=[Security.Cryptography.ProtectedData]::${decrypt ? "Unprotect" : "Protect"}($payload,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser)
+ [Console]::Write([Convert]::ToBase64String($result))`,
+    value,
+  );
+}
+function profileSettings(input, saved, site, fingerprint) {
+  const { ip, port, user, ca } = input;
+  if (
+    !privateIP(ip) ||
+    !/^\d{1,5}$/.test(port) ||
+    +port < 1 ||
+    +port > 65535 ||
+    !user ||
+    /[:\x00-\x1f]/.test(user) ||
+    !ca
+  )
+    throw Error(
+      "Check the private IPv4 address, port, username and certificate.",
+    );
+  const same =
+    saved &&
+    saved.site === site &&
+    saved.ip === ip &&
+    saved.port === port &&
+    saved.user === user &&
+    saved.ca === ca &&
+    saved.fingerprint === fingerprint;
+  const password = input.password || (same && saved.password);
+  if (!password)
+    throw Error(
+      "Enter the read-only password for a new or changed connection.",
+    );
+  return { ip, port, user, ca, site, fingerprint, password };
+}
+module.exports.profileSettings = profileSettings;
+async function windowsController(mode) {
+  const files = require("node:fs"),
+    path = require("node:path");
+  const dir = path.join(process.env.LOCALAPPDATA, "TikControl");
+  const file = path.join(
+    dir,
+    "connection-" +
+      crypto.createHash("sha256").update(origin).digest("hex").slice(0, 20) +
+      ".dpapi",
+  );
+  const exists = files.existsSync(file);
+  let saved;
+  if (exists) {
+    try {
+      saved = JSON.parse(
+        Buffer.from(
+          protectProfile(files.readFileSync(file, "ascii"), true),
+          "base64",
+        ).toString("utf8"),
+      );
+      if (saved.site !== origin) saved = null;
+    } catch {
+      console.error(
+        "Saved profile unavailable. You can replace it after verification or forget it.",
+      );
+    }
+  }
+  const state = {
+    ip: saved?.ip ?? "10.10.10.1",
+    port: saved?.port ?? "443",
+    user: saved?.user ?? "tikcontrol",
+    ca: saved?.ca ?? "C:\\TikControl\\certificates\\TikControl-CA.crt",
+    saved: !!saved,
+  };
+  let input = { ...state, action: 0, save: false };
+  if (!mode || !saved) {
+    const result = winCall(
+      controllerForm,
+      JSON.stringify({ ...state, exists }),
+      true,
+    );
+    if (!result) return;
+    input = JSON.parse(result);
+    if (input.forget) {
+      if (exists) files.unlinkSync(file);
+      console.log("Saved connection removed.");
+      return;
+    }
+    if (!mode)
+      mode = [
+        "",
+        "--check",
+        "--lab",
+        "--endurance",
+        "--acceptance",
+        "--install-startup",
+        "--remove-startup",
+      ][input.action];
+  }
+  if (mode === "--remove-startup") return startup(true);
+  if (!/^[a-z]:[\\/]/i.test(input.ca) || !/[.](crt|pem|cer)$/i.test(input.ca))
+    throw Error("Choose a local certificate file.");
+  const cert = files.readFileSync(input.ca);
+  const profile = profileSettings(
+    input,
+    saved,
+    origin,
+    crypto.createHash("sha256").update(cert).digest("hex"),
+  );
+  const read = await transport(
+    profile.password,
+    {
+      ROUTER_IP: profile.ip,
+      ROUTER_PORT: profile.port,
+      ROUTER_USER: profile.user,
+      ROUTER_CA_FILE: profile.ca,
+    },
+    cert,
+  );
+  console.log("Checking router over HTTPS...");
+  const first = await inspect(read, null);
+  if (input.save && (!saved || input.password)) {
+    const sealed = protectProfile(
+      Buffer.from(JSON.stringify(profile)).toString("base64"),
+      false,
+    );
+    if (!sealed) throw Error("Profile protection failed.");
+    files.mkdirSync(dir, { recursive: true });
+    const tmp = file + "." + crypto.randomUUID();
+    files.writeFileSync(tmp, sealed, { flag: "wx", mode: 0o600 });
+    files.renameSync(tmp, file);
+    console.log("Verified profile saved for this Windows account.");
+  }
+  if (mode === "--install-startup") return startup(false);
+  return runAction(mode, read, first, process.argv[3] || input.minutes || 60);
+}
+
 // Appended after the compiled read-only RouterOS adapter.
 const http = require("node:http");
 const crypto = require("node:crypto");
@@ -819,6 +988,7 @@ async function startLocal() {
     );
   console.log("TikControl | Read-only Windows connector\nDashboard: " + origin);
   if (!process.stdin.isTTY) throw Error("Run in an interactive terminal.");
+  if (process.platform === "win32") return windowsController(mode);
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   const ask = async (name, value) =>
     (await rl.question(name + " [" + value + "]: ")).trim() || value;
@@ -851,9 +1021,11 @@ async function startLocal() {
   if (!password) throw Error("Password required.");
   const read = await transport(password);
   console.log("Testing HTTPS access…");
+  return runAction(mode, read, null, process.argv[3] || 60);
+}
+async function runAction(mode, read, verified, minutes) {
   if (mode === "--lab") return labTest(read);
-  if (mode === "--endurance")
-    return endurance(read, Number(process.argv[3] || 60));
+  if (mode === "--endurance") return endurance(read, Number(minutes));
   if (mode === "--check" || mode === "--acceptance") {
     const result = await readiness(read);
     console.table(result);
@@ -861,7 +1033,7 @@ async function startLocal() {
     if (Object.values(result).some((v) => v !== "pass")) process.exitCode = 2;
     return;
   }
-  const first = await inspect(read, null);
+  const first = verified ?? (await inspect(read, null));
   console.log(
     "Connected to " + first.model + " running RouterOS " + first.version,
   );
@@ -871,13 +1043,20 @@ async function startLocal() {
     console.error("Port 47831 unavailable. Close the previous connector.");
     process.exitCode = 1;
   });
-  bridge.listen(47831, "127.0.0.1", () =>
+  bridge.listen(47831, "127.0.0.1", () => {
+    if (process.platform === "win32") {
+      try {
+        winCall("Start-Process -FilePath ([Console]::In.ReadToEnd())", origin);
+      } catch {
+        console.log("Open the dashboard manually:", origin);
+      }
+    }
     console.log(
       "Pairing code (5 minutes): " +
         code +
         "\nLeave this window open. Press Ctrl+C to stop.",
-    ),
-  );
+    );
+  });
 }
 function createBridge(site, code, first, read, clock = Date.now) {
   let sessionUntil = 0,

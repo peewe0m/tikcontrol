@@ -12,6 +12,7 @@ export function privateIP(ip: string) {
 export async function transport(
   localPassword?: string,
   settings: NodeJS.ProcessEnv = process.env,
+  verifiedCA?: Buffer,
 ): Promise<Reader> {
   const {
     ROUTER_IP: host = "",
@@ -35,7 +36,8 @@ export async function transport(
   const password =
     localPassword ?? (await readFile(file!, "utf8")).replace(/\r?\n$/, "");
   if (!password) throw new Notice("Missing router secret.");
-  const ca = ROUTER_CA_FILE ? await readFile(ROUTER_CA_FILE) : undefined;
+  const ca =
+    verifiedCA ?? (ROUTER_CA_FILE ? await readFile(ROUTER_CA_FILE) : undefined);
   return (path) =>
     new Promise((resolve, reject) => {
       const request = get(

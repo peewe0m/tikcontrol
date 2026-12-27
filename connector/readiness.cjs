@@ -92,7 +92,7 @@ function startup(remove) {
   console.log(
     remove
       ? "Startup shortcut removed."
-      : "Shortcut installed for this Windows account. At sign-in, confirm settings and enter the read-only password locally.",
+      : "Shortcut installed for this Windows account. At sign-in, choose Connect to dashboard to use the saved profile.",
   );
 }
 

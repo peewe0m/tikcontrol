@@ -383,7 +383,7 @@ export function Monitor({
       )}
       {router && !status.paired && (
         <>
-          <h3>2 · Download the Windows connector</h3>
+          <h3>2 · Download the Windows controller</h3>
           <p>
             Use Edge or Chrome on the PC that reached your router. Save the file
             in Downloads. Requires Node.js 24 or later.
@@ -394,14 +394,17 @@ export function Monitor({
           <h3>3 · Run in PowerShell</h3>
           <code className="run">node "$HOME\Downloads\TikControl.cjs"</code>
           <p>
-            Confirm the private IP, HTTPS port, read-only username and CA file.
-            Enter your router password only on your PC. Leave the terminal open.
+            Confirm the router details once, enter your read-only password and
+            select Remember on this PC. Windows protects the verified profile
+            for your account. On later launches, leave the password blank and
+            choose Continue.
           </p>
           <details>
             <summary>Windows startup and read-only checks</summary>
             <p>
-              To launch at Windows sign-in, run this once. You will still enter
-              your password locally.
+              Choose Start at Windows sign-in from the controller menu or use
+              the command below. Select Forget saved profile to remove the
+              connection.
             </p>
             <code className="run">
               node "$HOME\Downloads\TikControl.cjs" --install-startup
@@ -414,8 +417,8 @@ export function Monitor({
           </details>
           <h3>4 · Pair this tab</h3>
           <p>
-            Keep PowerShell open on this PC. Enter the code, then click Pair or
-            press Enter. Allow local network access when prompted.
+            Keep the controller window open on this PC. Enter the code, then
+            click Pair or press Enter. Allow local network access when prompted.
           </p>
           <form
             noValidate

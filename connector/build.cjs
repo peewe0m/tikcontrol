@@ -29,6 +29,11 @@ fs.writeFileSync(
     "\n" +
     fs.readFileSync("connector/readiness.cjs", "utf8") +
     "\n" +
+    "const controllerForm=" +
+    JSON.stringify(fs.readFileSync("connector/controller.ps1", "utf8")) +
+    ";\n" +
+    fs.readFileSync("connector/controller.cjs", "utf8") +
+    "\n" +
     fs.readFileSync("connector/desktop.cjs", "utf8"),
 );
 const planner = ts.transpileModule(

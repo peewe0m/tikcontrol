@@ -12,7 +12,7 @@ class Notice extends Error {
 function privateIP(ip) {
     return (0, node_net_1.isIPv4)(ip) && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
 }
-async function transport(localPassword, settings = process.env) {
+async function transport(localPassword, settings = process.env, verifiedCA) {
     const { ROUTER_IP: host = "", ROUTER_USER: user, ROUTER_PASSWORD_FILE: file, ROUTER_PORT = "443", ROUTER_CA_FILE, } = settings;
     const port = Number(ROUTER_PORT);
     if (!privateIP(host) ||
@@ -25,7 +25,7 @@ async function transport(localPassword, settings = process.env) {
     const password = localPassword ?? (await (0, promises_1.readFile)(file, "utf8")).replace(/\r?\n$/, "");
     if (!password)
         throw new Notice("Missing router secret.");
-    const ca = ROUTER_CA_FILE ? await (0, promises_1.readFile)(ROUTER_CA_FILE) : undefined;
+    const ca = verifiedCA ?? (ROUTER_CA_FILE ? await (0, promises_1.readFile)(ROUTER_CA_FILE) : undefined);
     return (path) => new Promise((resolve, reject) => {
         const request = (0, node_https_1.get)({
             host,

@@ -23,6 +23,7 @@ async function startLocal() {
     );
   console.log("TikControl | Read-only Windows connector\nDashboard: " + origin);
   if (!process.stdin.isTTY) throw Error("Run in an interactive terminal.");
+  if (process.platform === "win32") return windowsController(mode);
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   const ask = async (name, value) =>
     (await rl.question(name + " [" + value + "]: ")).trim() || value;
@@ -55,9 +56,11 @@ async function startLocal() {
   if (!password) throw Error("Password required.");
   const read = await transport(password);
   console.log("Testing HTTPS access…");
+  return runAction(mode, read, null, process.argv[3] || 60);
+}
+async function runAction(mode, read, verified, minutes) {
   if (mode === "--lab") return labTest(read);
-  if (mode === "--endurance")
-    return endurance(read, Number(process.argv[3] || 60));
+  if (mode === "--endurance") return endurance(read, Number(minutes));
   if (mode === "--check" || mode === "--acceptance") {
     const result = await readiness(read);
     console.table(result);
@@ -65,7 +68,7 @@ async function startLocal() {
     if (Object.values(result).some((v) => v !== "pass")) process.exitCode = 2;
     return;
   }
-  const first = await inspect(read, null);
+  const first = verified ?? (await inspect(read, null));
   console.log(
     "Connected to " + first.model + " running RouterOS " + first.version,
   );
@@ -75,13 +78,20 @@ async function startLocal() {
     console.error("Port 47831 unavailable. Close the previous connector.");
     process.exitCode = 1;
   });
-  bridge.listen(47831, "127.0.0.1", () =>
+  bridge.listen(47831, "127.0.0.1", () => {
+    if (process.platform === "win32") {
+      try {
+        winCall("Start-Process -FilePath ([Console]::In.ReadToEnd())", origin);
+      } catch {
+        console.log("Open the dashboard manually:", origin);
+      }
+    }
     console.log(
       "Pairing code (5 minutes): " +
         code +
         "\nLeave this window open. Press Ctrl+C to stop.",
-    ),
-  );
+    );
+  });
 }
 function createBridge(site, code, first, read, clock = Date.now) {
   let sessionUntil = 0,
