@@ -79,3 +79,74 @@ test("queue planner blocks invalid and ambiguous targets", () => {
   for (const target of ["0.0.0.0/0", "10.0.0.0/8,192.168.50.1/32"])
     assert.equal(plan(withTarget(target), "queue", queue).result, "Conflict");
 });
+const networkInputs = {
+  address: { address: "192.168.60.1/24", port: "bridge-lan" },
+  dhcp: {
+    network: "192.168.50.0/24",
+    gateway: "192.168.50.1",
+    resolver: "1.1.1.1",
+  },
+  dns: { primary: "1.1.1.1", secondary: "1.0.0.1" },
+};
+test("network simulations isolate snapshots and reach an unchanged plan", () => {
+  for (const [kind, input] of Object.entries(networkInputs)) {
+    const { copy, backup } = simulate(sample, kind, input);
+    assert.deepEqual(backup, sample);
+    assert.equal(plan(copy, kind, input).result, "Unchanged");
+  }
+});
+test("IP preview blocks overlapping, disabled and invalid targets", () => {
+  const a = networkInputs.address;
+  for (const address of [
+    "192.168.60.255/24",
+    "192.168.60.0/24",
+    "172.45.0.1/24",
+    "192.168.0.1/33",
+  ])
+    assert.throws(() => plan(sample, "address", { ...a, address }));
+  for (const address of ["192.168.50.2/24", "192.168.40.1/25"])
+    assert.equal(plan(sample, "address", { ...a, address }).result, "Conflict");
+  assert.throws(() => plan({ ...sample, interfaces: [] }, "address", a));
+});
+test("DHCP requires an aligned subnet and enabled static gateway", () => {
+  const d = networkInputs.dhcp;
+  for (const patch of [
+    { network: "192.168.50.1/24" },
+    { gateway: "192.168.50.9" },
+    { resolver: "192.168.50.255" },
+  ])
+    assert.throws(() => plan(sample, "dhcp", { ...d, ...patch }));
+  assert.throws(() =>
+    plan(
+      { ...sample, addresses: [{ ...sample.addresses[0], dynamic: "true" }] },
+      "dhcp",
+      d,
+    ),
+  );
+  assert.equal(
+    plan(
+      { ...sample, networks: [{ ...d, network: "192.168.50.0/25" }] },
+      "dhcp",
+      d,
+    ).result,
+    "Conflict",
+  );
+});
+test("DNS rejects duplicate, invalid and DoH configurations", () => {
+  const d = networkInputs.dns;
+  for (const secondary of [
+    d.primary,
+    "1.2.3.256",
+    "127.0.0.1",
+    "1.1.1.2/32",
+    ";run",
+  ])
+    assert.throws(() => plan(sample, "dns", { ...d, secondary }));
+  assert.throws(() =>
+    plan({ ...sample, dns: { servers: "", doh: true } }, "dns", d),
+  );
+  assert.equal(
+    plan(sample, "dns", { primary: "9.9.9.9", secondary: "" }).result,
+    "Unchanged",
+  );
+});

@@ -9,6 +9,13 @@ import {
 } from "./planner";
 import type { useRouterStatus } from "./monitor";
 const initial = {
+  address: "192.168.60.1/24",
+  port: "bridge-lan",
+  network: "192.168.50.0/24",
+  gateway: "192.168.50.1",
+  resolver: "1.1.1.1",
+  primary: "1.1.1.1",
+  secondary: "1.0.0.1",
   target: "192.168.50.0/24",
   name: "GuestPlus",
   upload: "2",
@@ -16,6 +23,13 @@ const initial = {
   shared: "1",
 };
 const labels = {
+  address: "Host address / prefix",
+  port: "Interface",
+  network: "Network (CIDR)",
+  gateway: "Gateway",
+  resolver: "Client DNS",
+  primary: "Primary DNS",
+  secondary: "Secondary (optional)",
   name: "Name",
   target: "IPv4 target (CIDR)",
   upload: "Upload (Mbps)",
@@ -59,7 +73,7 @@ export function Configuration({
     wait(true);
     try {
       const snapshot: Snapshot = live
-        ? await status.inspectConfig(kind === "queue")
+        ? await status.inspectConfig(kind)
         : sample;
       const diff = plan(snapshot, kind, input);
       show({ snapshot, live, diff, at: Date.now() });
@@ -93,9 +107,7 @@ export function Configuration({
     wait(true);
     approve(false);
     try {
-      const snapshot = preview.live
-        ? await status.inspectConfig(kind === "queue")
-        : sample;
+      const snapshot = preview.live ? await status.inspectConfig(kind) : sample;
       if (
         Date.now() - preview.at > 120000 ||
         JSON.stringify(snapshot) !== JSON.stringify(preview.snapshot)
@@ -107,7 +119,7 @@ export function Configuration({
         "Approved simulation · Local snapshot copied · Verified " +
           kind +
           " " +
-          values.name,
+          JSON.stringify(preview.diff.after),
       );
     } catch {
       clear();
@@ -156,7 +168,11 @@ export function Configuration({
               {labels[k]}
               <input
                 value={values[k]}
-                inputMode={k === "name" || k === "target" ? "text" : "numeric"}
+                inputMode={
+                  ["upload", "download", "shared"].includes(k)
+                    ? "numeric"
+                    : "text"
+                }
                 onChange={(e) => {
                   clear();
                   set({ ...values, [k]: e.target.value });
@@ -192,7 +208,9 @@ export function Configuration({
             <p>
               {kind === "queue"
                 ? "Queue name or target overlaps an existing rule. Check the matching queues above."
-                : "Name already in use. Choose another name."}
+                : kind === "address" || kind === "dhcp"
+                  ? "Existing network overlaps this proposal. Review the matching records above."
+                  : "Name already in use. Choose another name."}
             </p>
           )}
           {job ? (
@@ -219,7 +237,7 @@ export function Configuration({
               </button>
             </>
           ) : (
-            ["Create", "Rename"].includes(preview.diff.result) && (
+            ["Create", "Rename", "Update"].includes(preview.diff.result) && (
               <>
                 <label>
                   <input

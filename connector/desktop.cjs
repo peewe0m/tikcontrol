@@ -113,6 +113,60 @@ function createBridge(site, code, first, read) {
     }
     if (
       req.method === "GET" &&
+      (req.url === "/network" || req.url === "/dns")
+    ) {
+      try {
+        const [resources, identities] = await Promise.all([
+          read("system/resource?.proplist=version"),
+          read("system/identity?.proplist=name"),
+        ]);
+        if (resources.length !== 1 || identities.length !== 1)
+          return finish(503);
+        const meta = {
+          version: resources[0].version,
+          identity: identities[0].name,
+          profiles: [],
+        };
+        if (req.url === "/dns") {
+          const rows = await read("ip/dns?.proplist=servers,use-doh-server");
+          if (rows.length !== 1 || typeof rows[0].servers !== "string")
+            return finish(503);
+          return finish(200, {
+            ...meta,
+            dns: {
+              servers: rows[0].servers,
+              doh: Boolean(rows[0]["use-doh-server"]),
+            },
+          });
+        }
+        const [ports, addresses, networks] = await Promise.all([
+          read("interface?.proplist=name,disabled"),
+          read("ip/address?.proplist=address,interface,disabled,dynamic"),
+          read("ip/dhcp-server/network?.proplist=address,gateway,dns-server"),
+        ]);
+        return finish(200, {
+          ...meta,
+          interfaces: ports
+            .filter((p) => p.disabled === "false")
+            .map((p) => p.name),
+          addresses: addresses.map((a) => ({
+            address: a.address,
+            port: a.interface,
+            disabled: a.disabled,
+            dynamic: a.dynamic,
+          })),
+          networks: networks.map((n) => ({
+            network: n.address,
+            gateway: n.gateway,
+            resolver: n["dns-server"],
+          })),
+        });
+      } catch {
+        return finish(503);
+      }
+    }
+    if (
+      req.method === "GET" &&
       (req.url === "/configuration" || req.url === "/queues")
     ) {
       try {

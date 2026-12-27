@@ -35,7 +35,9 @@ async function requestLocal(path: string, proof: string) {
       path === "reading" ||
       path === "sales" ||
       path === "configuration" ||
-      path === "queues"
+      path === "queues" ||
+      path === "network" ||
+      path === "dns"
         ? "GET"
         : "POST",
     headers: { "X-Tik-Local": proof },
@@ -225,8 +227,17 @@ export function useRouterStatus() {
     disconnect,
     pairing,
     paired: !!token,
-    inspectConfig: (queues = false) =>
-      requestLocal(queues ? "queues" : "configuration", token),
+    inspectConfig: (kind: string) =>
+      requestLocal(
+        kind === "dns"
+          ? "dns"
+          : kind === "address" || kind === "dhcp"
+            ? "network"
+            : kind === "queue"
+              ? "queues"
+              : "configuration",
+        token,
+      ),
     readSales: useCallback(() => requestLocal("sales", token), [token]),
     live: token
       ? lost || !router

@@ -1,4 +1,19 @@
 export const templates = {
+  address: {
+    title: "IPv4 address",
+    fields: ["address", "port"],
+    risk: "Adds a private IPv4 address. Check connected routes and management access before deployment.",
+  },
+  dhcp: {
+    title: "DHCP network",
+    fields: ["network", "gateway", "resolver"],
+    risk: "Provides settings on lease renewal. Does not create a pool or enable a DHCP server.",
+  },
+  dns: {
+    title: "DNS upstream servers",
+    fields: ["primary", "secondary"],
+    risk: "Replaces the static resolver list in the simulation. Check DNS reachability and provider trust. Dynamic resolvers stay unchanged.",
+  },
   queue: {
     title: "Simple queue · bandwidth",
     risk: "Caps total upload and download across the target. Check queue order, dynamic hotspot limits and FastTrack before deployment.",
@@ -26,6 +41,15 @@ type Queue = {
   parent: string;
 };
 export type Snapshot = {
+  addresses?: {
+    address: string;
+    port: string;
+    disabled: string;
+    dynamic: string;
+  }[];
+  interfaces?: string[];
+  networks?: { network: string; gateway: string; resolver: string }[];
+  dns?: { servers: string; doh: boolean };
   queues?: Queue[];
   version: string;
   identity: string;
@@ -34,6 +58,23 @@ export type Snapshot = {
 export const sample: Snapshot = {
   version: "7.22.1 (stable)",
   identity: "Training-RB4011",
+  interfaces: ["bridge-lan"],
+  addresses: [
+    {
+      address: "192.168.50.1/24",
+      port: "bridge-lan",
+      disabled: "false",
+      dynamic: "false",
+    },
+  ],
+  networks: [
+    {
+      network: "192.168.40.0/24",
+      gateway: "192.168.40.1",
+      resolver: "1.1.1.1",
+    },
+  ],
+  dns: { servers: "9.9.9.9", doh: false },
   queues: [
     {
       name: "Office",
@@ -73,6 +114,8 @@ export function plan(s: Snapshot, kind: Kind, input: Record<string, string>) {
     )
   )
     throw Error("Incomplete inspection. Check profile fields and read access.");
+  if (kind === "dns" || kind === "address" || kind === "dhcp")
+    return networkPlan(s, kind, input);
   const { name, upload, download, shared } = input;
   if (
     typeof name !== "string" ||
@@ -121,11 +164,14 @@ export function simulate(
   input: Record<string, string>,
 ) {
   const diff = plan(source, kind, input);
-  if (!["Create", "Rename"].includes(diff.result))
+  if (!["Create", "Rename", "Update"].includes(diff.result))
     throw Error("No permitted change.");
   const backup = structuredClone(source);
   const copy = structuredClone(backup);
   if (typeof diff.after === "string") copy.identity = diff.after;
+  else if ("servers" in diff.after) copy.dns = diff.after;
+  else if ("address" in diff.after) copy.addresses!.push(diff.after);
+  else if ("network" in diff.after) copy.networks!.push(diff.after);
   else if ("target" in diff.after) copy.queues!.push(diff.after);
   else copy.profiles.push(diff.after);
   if (plan(copy, kind, input).result !== "Unchanged")
@@ -214,6 +260,124 @@ function queuePlan(
   return {
     result: !matches.length ? "Create" : same ? "Unchanged" : "Conflict",
     before: matches.length ? matches : null,
+    after,
+  };
+}
+
+function host(text: string) {
+  const r = typeof text === "string" && !text.includes("/") && range(text);
+  if (
+    !r ||
+    r.address < 2 ** 24 ||
+    r.address >= 224 * 2 ** 24 ||
+    Math.floor(r.address / 2 ** 24) === 127
+  )
+    throw Error("Enter a valid unicast IPv4 address.");
+  return r.address;
+}
+function networkPlan(
+  s: Snapshot,
+  kind: "dns" | "address" | "dhcp",
+  input: Record<string, string>,
+) {
+  if (kind === "dns") {
+    const { primary, secondary } = input;
+    host(primary);
+    if (secondary !== "") host(secondary);
+    if (primary === secondary) throw Error("Choose distinct DNS servers.");
+    if (typeof s.dns?.servers !== "string" || s.dns.doh !== false)
+      throw Error(
+        "Check DNS access and DNS over HTTPS settings. This template requires standard DNS.",
+      );
+    const after = {
+      servers: [primary, secondary].filter(Boolean).join(","),
+      doh: false,
+    };
+    return {
+      result: s.dns.servers === after.servers ? "Unchanged" : "Update",
+      before: s.dns,
+      after,
+    };
+  }
+  const { address, port, network, gateway, resolver } = input;
+  const value = kind === "address" ? address : network;
+  const r = typeof value === "string" && range(value);
+  if (
+    !r ||
+    +r.prefix < 8 ||
+    +r.prefix > 30 ||
+    !["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"].some((c) => {
+      const p = range(c)!;
+      return p.start <= r.start && r.end <= p.end;
+    })
+  )
+    throw Error(
+      "Use a private IPv4 network with an explicit /8 to /30 prefix.",
+    );
+  if (
+    !Array.isArray(s.addresses) ||
+    !Array.isArray(s.networks) ||
+    !Array.isArray(s.interfaces)
+  )
+    throw Error("Incomplete network inspection.");
+  const overlaps = (text: string) => {
+    const existing =
+      typeof text === "string" && text.includes("/") && range(text);
+    if (!existing) throw Error("Cannot verify an existing network.");
+    return existing.start <= r.end && existing.end >= r.start;
+  };
+  const addresses = s.addresses.filter((a) => overlaps(a.address));
+  const networks = s.networks.filter((n) => overlaps(n.network));
+  if (kind === "address") {
+    if (r.address === r.start || r.address === r.end)
+      throw Error("Use a host address, not the network or broadcast address.");
+    if (typeof port !== "string" || !port || !s.interfaces.includes(port))
+      throw Error(
+        "Choose an existing enabled interface. Sample interface: bridge-lan.",
+      );
+    const after = { address, port, disabled: "false", dynamic: "false" };
+    const a = addresses[0];
+    const same =
+      addresses.length === 1 &&
+      a.address === address &&
+      a.port === port &&
+      a.disabled === "false" &&
+      a.dynamic === "false";
+    const matches = [...addresses, ...networks];
+    return {
+      result: same ? "Unchanged" : matches.length ? "Conflict" : "Create",
+      before: matches.length ? matches : null,
+      after,
+    };
+  }
+  if (r.address !== r.start)
+    throw Error("Enter the network boundary for DHCP.");
+  const g = host(gateway);
+  const d = host(resolver);
+  if (d === r.start || d === r.end)
+    throw Error("Client DNS cannot use the network or broadcast address.");
+  if (
+    g <= r.start ||
+    g >= r.end ||
+    addresses.length !== 1 ||
+    addresses[0].disabled !== "false" ||
+    addresses[0].dynamic !== "false" ||
+    addresses[0].address !== gateway + "/" + r.prefix ||
+    !s.interfaces.includes(addresses[0].port)
+  )
+    throw Error(
+      "Gateway must match one enabled static router address on this exact subnet.",
+    );
+  const after = { network, gateway, resolver };
+  const n = networks[0];
+  const same =
+    networks.length === 1 &&
+    n.network === network &&
+    n.gateway === gateway &&
+    n.resolver === resolver;
+  return {
+    result: same ? "Unchanged" : networks.length ? "Conflict" : "Create",
+    before: networks.length ? networks : null,
     after,
   };
 }

@@ -40,3 +40,11 @@ Approval rechecks the inspected fields within two minutes. Simulation copies onl
 Select Simple queue · bandwidth. The sample Office queue covers 192.168.40.0/24. Try 192.168.40.52 to see a conflict or 192.168.50.0/24 to simulate a new aggregate cap. Upload and download are integer Mbps from the target's perspective. A bare IPv4 address represents a single /32. Enter aligned network addresses for larger ranges.
 
 The authenticated local GET /queues reads version, identity and selected simple queue fields. Only this template requests queue targets. No names or targets are sent to the dashboard server. Unsupported targets such as interfaces require manual review. Disabled, dynamic and parent queues still count in overlap checks. Unchanged compares the inspected fields only. Check queue ordering, FastTrack, packet marks and hotspot policies separately. Simulations do not predict effective throughput or change router settings.
+
+## Phase 8C · Network previews
+
+The paired local GET /network reads enabled interface names, IPv4 address records and DHCP network settings. The IPv4 template supports private hosts with /8 through /30 prefixes that fit within an RFC 1918 range. The DHCP template requires an existing enabled, static gateway with the same prefix. It sets one client DNS address in the proposed network. It does not configure pools, leases or server instances.
+
+The paired local GET /dns returns the static resolver list and a flag indicating DNS over HTTPS. The simulation replaces the entire static list with one or two IPv4 addresses. It blocks active DNS over HTTPS. Verify resolver reachability independently.
+
+Try sample with the defaults. Change the address to 192.168.50.2/24 for an overlap, or set the DHCP gateway to 192.168.50.9 for a mismatch. No ARP probing, route validation, remote changes or real backup operations occur.
