@@ -1,0 +1,236 @@
+import { useState } from "react";
+import {
+  templates,
+  plan,
+  sample,
+  simulate,
+  type Kind,
+  type Snapshot,
+} from "./planner";
+import type { useRouterStatus } from "./monitor";
+const initial = { name: "GuestPlus", upload: "2", download: "5", shared: "1" };
+const labels = {
+  name: "Name",
+  upload: "Upload (Mbps)",
+  download: "Download (Mbps)",
+  shared: "Shared users",
+};
+export function Configuration({
+  status,
+  setup,
+}: {
+  status: ReturnType<typeof useRouterStatus>;
+  setup: () => void;
+}) {
+  const [kind, choose] = useState<Kind>("profile");
+  const [values, set] = useState(initial);
+  const [error, warn] = useState("");
+  const [busy, wait] = useState(false);
+  const [approved, approve] = useState(false);
+  const [log, record] = useState<string[]>([]);
+  const [preview, show] = useState<{
+    snapshot: Snapshot;
+    live: boolean;
+    diff: ReturnType<typeof plan>;
+    at: number;
+  }>();
+  const [job, save] = useState<ReturnType<typeof simulate>>();
+  const input = kind === "profile" ? values : { name: values.name };
+  function event(text: string) {
+    record((prev) => [new Date().toISOString() + " · " + text, ...prev]);
+  }
+  function clear() {
+    show(undefined);
+    warn("");
+    approve(false);
+    save(undefined);
+  }
+  async function inspect(live: boolean) {
+    clear();
+    wait(true);
+    try {
+      const snapshot: Snapshot = live ? await status.inspectConfig() : sample;
+      const diff = plan(snapshot, kind, input);
+      show({ snapshot, live, diff, at: Date.now() });
+      event(
+        (live ? "Inspection" : "Sample") +
+          " · " +
+          snapshot.identity +
+          " · " +
+          kind +
+          " v1 · " +
+          diff.result +
+          " · " +
+          JSON.stringify(diff.after),
+      );
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : "";
+      const detail =
+        reason === "404"
+          ? "Update the connector below and pair again."
+          : reason === "503"
+            ? "Router inspection failed. Check read access."
+            : reason || "Inspection failed.";
+      warn(detail);
+      event("Blocked · " + detail);
+    } finally {
+      wait(false);
+    }
+  }
+  async function run() {
+    if (!approved || !preview || busy) return;
+    wait(true);
+    approve(false);
+    try {
+      const snapshot = preview.live ? await status.inspectConfig() : sample;
+      if (
+        Date.now() - preview.at > 120000 ||
+        JSON.stringify(snapshot) !== JSON.stringify(preview.snapshot)
+      )
+        throw Error("stale");
+      const result = simulate(snapshot, kind, input);
+      save(result);
+      event(
+        "Approved simulation · Local snapshot copied · Verified " +
+          kind +
+          " " +
+          values.name,
+      );
+    } catch {
+      clear();
+      warn("Inspection expired, changed or failed. Run a new preview.");
+      event("Simulation blocked");
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <div className="inventory sales config">
+      <p>
+        Read-only · RouterOS 7.22.1 stable. Simulations use a temporary copy in
+        this tab. No router writes or full router backups.
+      </p>
+      <fieldset disabled={busy || !!job}>
+        <label>
+          Template · revision 1
+          <select
+            value={kind}
+            onChange={(e) => {
+              clear();
+              choose(e.target.value as Kind);
+              set({
+                ...initial,
+                name:
+                  e.target.value === "identity" ? "RB4011-Lab" : "GuestPlus",
+              });
+            }}
+          >
+            {Object.entries(templates).map(([id, t]) => (
+              <option key={id} value={id}>
+                {t.title}
+              </option>
+            ))}
+          </select>
+        </label>
+        <small>{templates[kind].risk}</small>
+        <div className="params">
+          {templates[kind].fields.map((k) => (
+            <label key={k}>
+              {labels[k]}
+              <input
+                value={values[k]}
+                inputMode={k === "name" ? "text" : "numeric"}
+                onChange={(e) => {
+                  clear();
+                  set({ ...values, [k]: e.target.value });
+                }}
+              />
+            </label>
+          ))}
+        </div>
+        <button className="refresh" onClick={() => inspect(false)}>
+          Try sample
+        </button>
+        <button
+          className="refresh"
+          onClick={status.paired ? () => inspect(true) : setup}
+        >
+          {status.paired ? "Inspect router" : "Pair connector"}
+        </button>
+      </fieldset>
+      {busy && <p role="status">Checking configuration…</p>}
+      {error && <p role="alert">{error}</p>}
+      {preview && (
+        <section>
+          <small>
+            {preview.live ? "Router inspection" : "Sample data"} ·{" "}
+            {preview.snapshot.identity} · {preview.snapshot.version}
+          </small>
+          <h2>{preview.diff.result}</h2>
+          <p>Before</p>
+          <pre>{JSON.stringify(preview.diff.before, null, 2)}</pre>
+          <p>Proposed</p>
+          <pre>{JSON.stringify(preview.diff.after, null, 2)}</pre>
+          {preview.diff.result === "Conflict" && (
+            <p>Name already in use. Choose another name.</p>
+          )}
+          {job ? (
+            <>
+              <p role="status">
+                Simulation verified. The original router is unchanged.
+              </p>
+              <button
+                disabled={busy}
+                className="refresh"
+                onClick={() => {
+                  const restored = structuredClone(job.backup);
+                  if (
+                    JSON.stringify(restored) !==
+                    JSON.stringify(preview.snapshot)
+                  )
+                    return warn("Restore verification failed.");
+                  show({ ...preview, snapshot: restored });
+                  save(undefined);
+                  event("Local copy restored and verified");
+                }}
+              >
+                Roll back simulation
+              </button>
+            </>
+          ) : (
+            ["Create", "Rename"].includes(preview.diff.result) && (
+              <>
+                <label>
+                  <input
+                    style={{ width: "auto" }}
+                    type="checkbox"
+                    disabled={busy}
+                    checked={approved}
+                    onChange={(e) => approve(e.target.checked)}
+                  />{" "}
+                  Approve this simulation only
+                </label>
+                <button
+                  className="refresh"
+                  disabled={!approved || busy}
+                  onClick={run}
+                >
+                  Simulate and verify
+                </button>
+              </>
+            )
+          )}
+        </section>
+      )}
+      <details>
+        <summary>Session activity ({log.length})</summary>
+        {log.map((line, i) => (
+          <p key={i}>{line}</p>
+        ))}
+      </details>
+      <button className="refresh" onClick={status.download}>
+        Download updated connector
+      </button>
+    </div>
+  );
+}

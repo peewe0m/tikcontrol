@@ -26,3 +26,11 @@ Import original or customized portals into isolated drafts. Disable active scrip
 ## Sales
 
 Preserve source identifiers, transaction time and synchronization time. Enforce uniqueness per organization and source once the identifier is verified. Never infer cash received from active sessions.
+
+## Phase 8A · Configuration preview
+
+In Configuration, use Try sample without a connection. Guest at 2 Mbps upload, 5 Mbps download and one shared user should show Unchanged. Change the rate to trigger Conflict or use GuestPlus to simulate creation. Test a rename separately.
+
+For live inspection, replace the running connector with the latest dashboard download, pair again and select Inspect router. The paired local GET /configuration reads version, identity and hotspot user profile names, rates and shared-user counts. Revision 1 is limited to RouterOS 7.22.1 stable. Literal field comparison can flag equivalent rate formats for manual review. No assignments, scripts or credentials are returned.
+
+Approval rechecks the inspected fields within two minutes. Simulation copies only these fields, verifies the proposed state and allows restoring the copy. Closing the dialog discards its history and snapshots. This implementation has no router write path. Full encrypted backups, persistent audit, independent recovery, additional templates and production execution remain pending. Keep monitoring permissions unchanged.

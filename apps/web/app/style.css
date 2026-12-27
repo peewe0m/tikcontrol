@@ -1000,3 +1000,39 @@ dialog:has(.portal) {
     position: static;
   }
 }
+.config fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.config .params {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 14px;
+}
+.config .params label {
+  min-width: 0;
+  font-size: 13px;
+}
+.config pre,
+.config details {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.config pre {
+  background: #171533;
+  color: white;
+  border-radius: 10px;
+  padding: 10px;
+}
+.config section p,
+.config section label {
+  color: white;
+}
+.config button:disabled {
+  opacity: 0.55;
+}
+.config .refresh {
+  margin: 8px 6px 8px 0;
+}

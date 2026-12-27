@@ -1,4 +1,5 @@
 "use client";
+import { Configuration } from "./configuration";
 import { Portal } from "./portal";
 import { Vendos } from "./vendos";
 import { Sales, useSales, peso } from "./sales";
@@ -67,6 +68,7 @@ const features = [
     "Control the display of illustrative data on this dashboard.",
   ],
   [Wifi, "Portal editor", "Customize your hotspot pages."],
+  [Settings2, "Configuration", "Preview router changes."],
 ] as const;
 const cards = [
   [Wallet, "Today's sales", "₱2,480", "of ₱3,000 goal", 83],
@@ -315,7 +317,7 @@ export function Overview({
           </button>
         )}
         <div className="foot">
-          <button onClick={() => go(9)}>
+          <button onClick={() => go(11)}>
             <UserRound />
             {account.master ? "Master admin" : "My account"}
           </button>
@@ -384,7 +386,7 @@ export function Overview({
           >
             <Bell />
           </button>
-          <button aria-label="Account and activity" onClick={() => go(9)}>
+          <button aria-label="Account and activity" onClick={() => go(11)}>
             <UserRound />
           </button>
         </header>
@@ -524,7 +526,7 @@ export function Overview({
         >
           <div className="line">
             <h2>
-              {panel === 9
+              {panel === 11
                 ? account.master
                   ? "Master admin"
                   : "My account"
@@ -534,7 +536,13 @@ export function Overview({
               <X />
             </button>
           </div>
-          {panel === 8 ? (
+          {panel === 9 ? (
+            <Configuration
+              key={String(status.paired)}
+              status={status}
+              setup={() => go(5)}
+            />
+          ) : panel === 8 ? (
             <Portal />
           ) : panel === 3 ? (
             <Vendos
@@ -551,7 +559,7 @@ export function Overview({
             <Monitor status={status} />
           ) : (
             <p>
-              {panel === 9
+              {panel === 11
                 ? account.email
                 : features[panel]?.[2] ||
                   (ready
@@ -559,7 +567,7 @@ export function Overview({
                     : "Check the system health panel for service status.")}
             </p>
           )}
-          {panel === 9 && (
+          {panel === 11 && (
             <>
               <button className="refresh" onClick={logout}>
                 Sign out

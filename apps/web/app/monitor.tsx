@@ -31,7 +31,10 @@ type Result = {
 const bridge = "http://127.0.0.1:47831/";
 async function requestLocal(path: string, proof: string) {
   const response = await fetch(bridge + path, {
-    method: path === "reading" || path === "sales" ? "GET" : "POST",
+    method:
+      path === "reading" || path === "sales" || path === "configuration"
+        ? "GET"
+        : "POST",
     headers: { "X-Tik-Local": proof },
     credentials: "omit",
     redirect: "error",
@@ -219,6 +222,7 @@ export function useRouterStatus() {
     disconnect,
     pairing,
     paired: !!token,
+    inspectConfig: () => requestLocal("configuration", token),
     readSales: useCallback(() => requestLocal("sales", token), [token]),
     live: token
       ? lost || !router
