@@ -100,6 +100,7 @@ async function inspect(read, previous, now = Date.now()) {
         read("ip/dhcp-server?.proplist=.id"),
     ]);
     const last = previous;
+    const previousPorts = new Map(last?.interfaces.map((p) => [p.name, p]));
     const seconds = (now - (last?.time ?? 0)) / 1000;
     return {
         time: now,
@@ -116,7 +117,7 @@ async function inspect(read, previous, now = Date.now()) {
         dhcp: dhcp.length,
         interfaces: ports.map((port) => {
             const name = label(port.name), rx = number(port["rx-byte"]), tx = number(port["tx-byte"]);
-            const old = last?.interfaces.find((i) => i.name === name);
+            const old = previousPorts.get(name);
             const rate = (n, before) => before !== undefined && n >= before && seconds > 0 && seconds < 90
                 ? Math.round(((n - before) * 8) / seconds / 1000) / 1000
                 : null;

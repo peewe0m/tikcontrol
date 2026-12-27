@@ -35,7 +35,27 @@ class HealthController {
 })
 class ApiModule {}
 async function start() {
+  const origin = process.env.PUBLIC_ORIGIN;
+  if (
+    origin &&
+    (!origin.startsWith("https://") ||
+      new URL(origin).origin !== origin ||
+      process.env.CODEX_PREVIEW_HOST)
+  )
+    throw Error("Use one canonical HTTPS PUBLIC_ORIGIN without preview mode.");
   const app = await NestFactory.create(ApiModule);
+  app.getHttpAdapter().getInstance().disable("x-powered-by");
+  app.use(
+    (
+      _req: IncomingMessage,
+      res: import("node:http").ServerResponse,
+      next: () => void,
+    ) => {
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      next();
+    },
+  );
   await app.listen(Number(process.env.API_PORT || 4000), "127.0.0.1");
 }
 void start();

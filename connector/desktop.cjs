@@ -10,6 +10,11 @@ async function startLocal() {
     )
   )
     throw Error("Download the connector from your TikControl workspace.");
+  const mode = process.argv[2];
+  if (mode === "--install-startup" || mode === "--remove-startup")
+    return startup(mode === "--remove-startup");
+  if (mode && mode !== "--check")
+    throw Error("Use --check, --install-startup or --remove-startup.");
   console.log("TikControl | Read-only Windows connector\nDashboard: " + origin);
   if (!process.stdin.isTTY) throw Error("Run in an interactive terminal.");
   const rl = createInterface({ input: process.stdin, output: process.stdout });
@@ -44,6 +49,12 @@ async function startLocal() {
   if (!password) throw Error("Password required.");
   const read = await transport(password);
   console.log("Testing HTTPS access…");
+  if (mode === "--check") {
+    const result = await readiness(read);
+    console.table(result);
+    if (Object.values(result).some((v) => v !== "pass")) process.exitCode = 2;
+    return;
+  }
   const first = await inspect(read, null);
   console.log(
     "Connected to " + first.model + " running RouterOS " + first.version,
@@ -62,9 +73,11 @@ async function startLocal() {
     ),
   );
 }
-function createBridge(site, code, first, read) {
+function createBridge(site, code, first, read, clock = Date.now) {
+  let sessionUntil = 0,
+    inactiveAt = 0;
   let salesRequest, lastSales;
-  const expiry = Date.now() + 300000;
+  const expiry = clock() + 300000;
   let token = "",
     attempts = 0,
     last = first,
@@ -88,7 +101,7 @@ function createBridge(site, code, first, read) {
     const proof = req.headers["x-tik-local"];
     if (req.method === "POST" && req.url === "/pair") {
       if (!code || token) return finish(409);
-      if (Date.now() > expiry) {
+      if (clock() >= expiry) {
         console.log("Pairing code expired. Restart the connector.");
         return finish(410);
       }
@@ -101,9 +114,18 @@ function createBridge(site, code, first, read) {
         "Pairing accepted. Waiting for the dashboard to request readings.",
       );
       token = crypto.randomBytes(32).toString("hex");
+      sessionUntil = clock() + 8 * 3600000;
+      inactiveAt = clock() + 15 * 60000;
       return finish(200, { token });
     }
     if (!token || proof !== token) return finish(403);
+    if (clock() >= sessionUntil || clock() >= inactiveAt) {
+      token = "";
+      code = null;
+      res.on("finish", () => req.socket.server.close());
+      return finish(410);
+    }
+    inactiveAt = clock() + 15 * 60000;
     if (req.method === "GET" && req.url === "/members") {
       try {
         return finish(200, await registry(read));

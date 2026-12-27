@@ -11,7 +11,13 @@ test("isolated owner lifecycle", async (t) => {
   assert.ok(["localhost", "127.0.0.1"].includes(url.hostname));
   const schema = "test_" + randomUUID().replaceAll("-", "");
   url.searchParams.set("schema", schema);
-  const env = { ...process.env, DATABASE_URL: url.href, API_PORT: "4197" };
+  const env = {
+    ...process.env,
+    DATABASE_URL: url.href,
+    API_PORT: "4197",
+    TIK_SETUP_CODE: randomUUID(),
+    PUBLIC_ORIGIN: "",
+  };
   const db = new PrismaClient({ datasourceUrl: url.href });
   execFileSync(
     process.execPath,
@@ -51,6 +57,8 @@ test("isolated owner lifecycle", async (t) => {
     });
   const health = (cookie) => fetch(base + "health", { headers: { cookie } });
   assert.equal((await post("auth", "", "https://invalid.example")).status, 403);
+  assert.equal((await post()).status, 403);
+  body.setupCode = env.TIK_SETUP_CODE;
   const created = await post();
   assert.equal(created.status, 201);
   const cookie = created.headers.get("set-cookie").split(";")[0];
@@ -93,6 +101,7 @@ test("isolated owner lifecycle", async (t) => {
     register: true,
     master: true,
   });
+  delete body.setupCode;
   const registered = await post();
   assert.deepEqual(await registered.json(), { pending: true });
   assert.equal(registered.headers.get("set-cookie"), null);

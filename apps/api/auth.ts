@@ -28,7 +28,9 @@ const digest = (value: string) =>
 const ttl = 8 * 60 * 60;
 const id = "primary";
 const secure =
-  process.env.CODEX_PREVIEW_HOST || process.env.SECURE_COOKIE === "true";
+  process.env.PUBLIC_ORIGIN ||
+  process.env.CODEX_PREVIEW_HOST ||
+  process.env.SECURE_COOKIE === "true";
 function cookie(res: ServerResponse, value: string) {
   res.setHeader(
     "Set-Cookie",
@@ -58,7 +60,7 @@ export async function current(req: IncomingMessage) {
     req.headers.cookie?.match(
       /(?:^|;\s*)tik_session=([a-f0-9]{64})(?:;|$)/,
     )?.[1];
-  if (typeof token !== "string" || !token) return null;
+  if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) return null;
   return db.session.findFirst({
     where: {
       owner: { access: "APPROVED", deletedAt: null },
@@ -69,7 +71,9 @@ export async function current(req: IncomingMessage) {
 }
 export function mutation(req: IncomingMessage) {
   const origin = req.headers.origin;
-  const allowed = ["http://localhost:3000", "http://127.0.0.1:3000"];
+  const allowed = process.env.PUBLIC_ORIGIN
+    ? [process.env.PUBLIC_ORIGIN]
+    : ["http://localhost:3000", "http://127.0.0.1:3000"];
   if (process.env.CODEX_PREVIEW_HOST)
     allowed.push("https://" + process.env.CODEX_PREVIEW_HOST);
   if (
@@ -79,7 +83,7 @@ export function mutation(req: IncomingMessage) {
   )
     throw new ForbiddenException();
 }
-let attempts: number[] = [];
+const attempts = new Map<string, number[]>();
 let running = 0;
 @Controller("api/v1/auth")
 export class Auth {
@@ -188,10 +192,27 @@ export class Auth {
       password.length > 128
     )
       throw new BadRequestException();
-    attempts = attempts.filter((t) => Date.now() - t < 60000);
-    if (attempts.length >= 8 || running >= 2)
+    const now = Date.now();
+    for (const [key, times] of attempts)
+      if (times[times.length - 1] <= now - 60000) attempts.delete(key);
+    const bucket = digest(email);
+    const recent = (attempts.get(bucket) || []).filter((t) => now - t < 60000);
+    if (recent.length >= 8 || running >= 2 || attempts.size >= 2000)
       throw new HttpException("Please wait a minute", 429);
-    attempts.push(Date.now());
+    attempts.set(bucket, [...recent, now]);
+    if (body.setup) {
+      const expected = process.env.TIK_SETUP_CODE;
+      if (
+        !expected ||
+        expected.length < 24 ||
+        typeof body.setupCode !== "string" ||
+        !timingSafeEqual(
+          Buffer.from(digest(expected)),
+          Buffer.from(digest(body.setupCode)),
+        )
+      )
+        throw new ForbiddenException("SETUP_CODE");
+    }
     running++;
     try {
       const register = body.register === true;
@@ -262,6 +283,7 @@ export class Auth {
           data: { ownerId, action: owner ? "Signed in" : "Owner created" },
         });
       });
+      attempts.delete(bucket);
       cookie(res, token);
       if (
         process.env.CODEX_PREVIEW_HOST &&

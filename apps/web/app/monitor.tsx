@@ -109,7 +109,13 @@ export function useRouterStatus() {
           update(result);
           fail(false);
         }
-      } catch {
+      } catch (e) {
+        if (!stopped && e instanceof Error && e.message === "410") {
+          connect("");
+          update(null);
+          warn("Local pairing expired. Restart the connector and pair again.");
+          return;
+        }
         if (!stopped) fail(true);
       }
     }
@@ -322,6 +328,20 @@ export function Monitor({
             Confirm the private IP, HTTPS port, read-only username and CA file.
             Enter your router password only on your PC. Leave the terminal open.
           </p>
+          <details>
+            <summary>Windows startup and read-only checks</summary>
+            <p>
+              To launch at Windows sign-in, run this once. You will still enter
+              your password locally.
+            </p>
+            <code className="run">
+              node "$HOME\Downloads\TikControl.cjs" --install-startup
+            </code>
+            <p>
+              Use --remove-startup to undo, or --check to test read access
+              without starting a pairing session.
+            </p>
+          </details>
           <h3>4 · Pair this tab</h3>
           <p>
             Keep PowerShell open on this PC. Enter the code, then click Pair or

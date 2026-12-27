@@ -8,7 +8,14 @@ const { createBridge } = createRequire(import.meta.url)(
 );
 test("connector restricts origin, consumes code once and requires session", async (t) => {
   const origin = "https://dashboard.example";
-  const bridge = createBridge(origin, "12345678", { time: Date.now(), cpu: 5 });
+  let clock = 0;
+  const bridge = createBridge(
+    origin,
+    "12345678",
+    { time: Date.now(), cpu: 5 },
+    undefined,
+    () => clock,
+  );
   bridge.listen(0, "127.0.0.1");
   await once(bridge, "listening");
   t.after(() => bridge.close());
@@ -47,4 +54,7 @@ test("connector restricts origin, consumes code once and requires session", asyn
   assert.ok(token);
   assert.equal((await send("/pair", "12345678")).status, 409);
   assert.equal((await send("/reading", token)).cpu, 5);
+  assert.equal((await send("/execute", token)).status, 404);
+  clock = 15 * 60000;
+  assert.equal((await send("/reading", token)).status, 410);
 });

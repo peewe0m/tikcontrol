@@ -129,6 +129,7 @@ export async function inspect(
     time: number;
     interfaces: { name: string; rx: number; tx: number }[];
   } | null;
+  const previousPorts = new Map(last?.interfaces.map((p) => [p.name, p]));
   const seconds = (now - (last?.time ?? 0)) / 1000;
   return {
     time: now,
@@ -147,7 +148,7 @@ export async function inspect(
       const name = label(port.name),
         rx = number(port["rx-byte"]),
         tx = number(port["tx-byte"]);
-      const old = last?.interfaces.find((i) => i.name === name);
+      const old = previousPorts.get(name);
       const rate = (n: number, before?: number) =>
         before !== undefined && n >= before && seconds > 0 && seconds < 90
           ? Math.round(((n - before) * 8) / seconds / 1000) / 1000

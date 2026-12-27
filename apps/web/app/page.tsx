@@ -148,6 +148,7 @@ export default function Home() {
               body: JSON.stringify({
                 email: fields.get("email"),
                 password: fields.get("password"),
+                setupCode: setup ? fields.get("setupCode") : undefined,
                 setup,
                 register,
               }),
@@ -176,11 +177,13 @@ export default function Home() {
             } else if (r.status === 403) {
               const result = await r.json();
               warn(
-                result.message === "PENDING"
-                  ? "Your registration is awaiting approval."
-                  : result.message === "REJECTED"
-                    ? "Your registration was declined. Contact the administrator."
-                    : "Open the preview in a new tab and try again.",
+                result.message === "SETUP_CODE"
+                  ? "Enter the private setup code from the server .env file."
+                  : result.message === "PENDING"
+                    ? "Your registration is awaiting approval."
+                    : result.message === "REJECTED"
+                      ? "Your registration was declined. Contact the administrator."
+                      : "Open the preview in a new tab and try again.",
               );
             } else if (r.status === 409) {
               await load();
@@ -264,6 +267,21 @@ export default function Home() {
                 </button>
               </span>
             </label>
+            {setup && (
+              <label>
+                Server setup code
+                <span>
+                  <LockKeyhole />
+                  <input
+                    required
+                    type="password"
+                    name="setupCode"
+                    autoComplete="off"
+                    placeholder="TIK_SETUP_CODE from .env"
+                  />
+                </span>
+              </label>
+            )}
             {creating && (
               <label>
                 Confirm password

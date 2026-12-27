@@ -11,7 +11,7 @@
     "dotenv": "^18.0.10",
     "lucide-react": "^1.96.0",
     "next": "^16.5.3",
-    "parse5": "^7.3.0",
+    "parse5": "8.1.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "reflect-metadata": "^0.2.2",
@@ -33,6 +33,14 @@
     "dev": "tsc && concurrently -k \"node dist/api/main.js\" \"node dist/worker/main.js\" \"next dev apps/web --webpack -H 127.0.0.1\"",
     "start": "concurrently -k \"node dist/api/main.js\" \"node dist/worker/main.js\" \"next start apps/web -H 127.0.0.1\"",
     "test": "node --test tests/*.mjs",
-    "preview": "docker compose up -d --wait && tsc && concurrently -k \"node dist/api/main.js\" \"node dist/worker/main.js\" \"next dev apps/web --webpack -H 0.0.0.0 -p 3000\""
+    "preview": "docker compose up -d --wait && tsc && concurrently -k \"node dist/api/main.js\" \"node dist/worker/main.js\" \"next dev apps/web --webpack -H 0.0.0.0 -p 3000\"",
+    "soak": "node scripts/soak.mjs",
+    "recovery": "docker compose exec -T backups sh /backup.sh once && docker compose exec -T backups sh -s < scripts/restore-check.sh"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "deepmerge-ts": "8.0.0",
+      "effect": "3.22.1"
+    }
   }
 }

@@ -27,6 +27,8 @@ fs.writeFileSync(
     "\n" +
     fs.readFileSync("connector/sales.cjs", "utf8") +
     "\n" +
+    fs.readFileSync("connector/readiness.cjs", "utf8") +
+    "\n" +
     fs.readFileSync("connector/desktop.cjs", "utf8"),
 );
 const planner = ts.transpileModule(
