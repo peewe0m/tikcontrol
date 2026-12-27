@@ -58,7 +58,7 @@ async function transport(localPassword) {
                     if (!Array.isArray(rows)) {
                         if ((path.startsWith("system/") ||
                             path.startsWith("ip/dns?") ||
-                            /\/\*[0-9a-f]+$/i.test(path)) &&
+                            /\/\*[0-9a-f]+(?:\?|$)/i.test(path)) &&
                             rows &&
                             typeof rows === "object")
                             return resolve([rows]);
@@ -131,6 +131,143 @@ async function inspect(read, previous, now = Date.now()) {
         }),
     };
 }
+
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.seconds = seconds;
+exports.quota = quota;
+exports.validatePromo = validatePromo;
+exports.payment = payment;
+function seconds(text) {
+    if (typeof text !== "string" || !text)
+        return NaN;
+    const parsed = /^(?:(\d+)w)?(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(text);
+    if (!parsed)
+        return NaN;
+    return parsed
+        .slice(1)
+        .reduce((n, x, i) => n + Number(x || 0) * [604800, 86400, 3600, 60, 1][i], 0);
+}
+function quota(used, limit, bytes, cap) {
+    const u = seconds(used), l = seconds(limit);
+    if (![u, l, bytes, cap].every((v) => Number.isSafeInteger(v) && v >= 0))
+        return null;
+    return (l > 0 && u >= l) || (cap > 0 && bytes >= cap);
+}
+function validatePromo(p, profiles) {
+    if (!p ||
+        typeof p.title !== "string" ||
+        !/^[A-Za-z0-9][A-Za-z0-9 _-]{0,35}$/.test(p.title) ||
+        typeof p.profile !== "string" ||
+        !profiles.includes(p.profile))
+        throw Error("Choose an existing profile and a short package name using letters, numbers, spaces or hyphens.");
+    if (![p.minutes, p.mib, p.cents, p.count].every((n) => Number.isSafeInteger(n) && n >= 0) ||
+        p.count < 1 ||
+        p.count > 100 ||
+        p.minutes > 525600 ||
+        p.mib > 1048576 ||
+        p.cents > 10000000 ||
+        !(p.minutes || p.mib))
+        throw Error("Use 1–100 vouchers with a time or data limit, up to one year, 1 TiB and ₱100,000 each.");
+    return {
+        title: p.title,
+        profile: p.profile,
+        minutes: p.minutes,
+        mib: p.mib,
+        cents: p.cents,
+        count: p.count,
+    };
+}
+function payment(text) {
+    if (!/^\d{1,10}(\.\d{1,2})?$/.test(text))
+        throw Error("Enter pesos with up to two decimal places.");
+    const [whole, part = ""] = text.split(".");
+    return Number(whole) * 100 + Number(part.padEnd(2, "0"));
+}
+async function registry(read) {
+  const [r, n, clock, profiles, users, active] = await Promise.all([
+    read("system/resource?.proplist=version"),
+    read("system/identity?.proplist=name"),
+    read("system/clock?.proplist=date"),
+    read("ip/hotspot/user/profile?.proplist=name"),
+    read(
+      "ip/hotspot/user?.proplist=.id,name,profile,disabled,dynamic,uptime,limit-uptime,bytes-in,bytes-out,limit-bytes-total,limit-bytes-in,limit-bytes-out,comment",
+    ),
+    read("ip/hotspot/active?.proplist=user,uptime,bytes-in,bytes-out"),
+  ]);
+  const hash = (data) =>
+    require("node:crypto")
+      .createHash("sha256")
+      .update(JSON.stringify(data))
+      .digest("hex");
+  const label = (name) => "User " + hash(name).slice(0, 10);
+  const bytes = (u) =>
+    Number(u["bytes-in"] ?? NaN) + Number(u["bytes-out"] ?? NaN);
+  const counts = new Map();
+  const sessions = active.map((a) => {
+    counts.set(a.user, (counts.get(a.user) || 0) + 1);
+    return { label: label(a.user), uptime: a.uptime, bytes: bytes(a) };
+  });
+  const members = users
+    .filter(
+      (u) =>
+        u.dynamic !== "true" &&
+        u.name &&
+        /^\*[0-9a-f]+$/i.test(u[".id"]) &&
+        ["true", "false"].includes(u.disabled),
+    )
+    .map((u) => {
+      const id = u[".id"],
+        cap = Number(u["limit-bytes-total"] || 0),
+        limit = u["limit-uptime"] || "0s";
+      const m = /^TC9:([a-f0-9-]{36}):(\d{1,3}):(\d{1,8})$/.exec(
+        u.comment || "",
+      );
+      const voucher = m
+        ? { batch: m[1], index: +m[2], cents: +m[3] }
+        : undefined;
+      const expired = quota(u.uptime, limit, bytes(u), cap);
+      const directional = ["in", "out"].some(
+        (d) =>
+          Number(u["limit-bytes-" + d]) > 0 &&
+          Number(u["bytes-" + d]) >= Number(u["limit-bytes-" + d]),
+      );
+      return {
+        id,
+        label: label(u.name),
+        profile: u.profile,
+        disabled: u.disabled === "true",
+        active: counts.get(u.name) || 0,
+        uptime: u.uptime,
+        limit,
+        bytes: bytes(u),
+        cap,
+        expired: directional || expired,
+        voucher,
+        stamp: hash([
+          id,
+          u.name,
+          u.profile,
+          u.disabled,
+          u.comment,
+          cap,
+          limit,
+          u["limit-bytes-in"],
+          u["limit-bytes-out"],
+        ]),
+      };
+    });
+  return {
+    version: r[0].version,
+    identity: n[0].name,
+    today: clock[0].date,
+    profiles: profiles.map((p) => p.name),
+    members,
+    sessions,
+  };
+}
+module.exports.registry = registry;
+
 
 async function configurationRead(read, url) {
   const req = { method: "GET", url };
@@ -481,6 +618,13 @@ function createBridge(site, code, first, read) {
       return finish(200, { token });
     }
     if (!token || proof !== token) return finish(403);
+    if (req.method === "GET" && req.url === "/members") {
+      try {
+        return finish(200, await registry(read));
+      } catch {
+        return finish(503);
+      }
+    }
     if (req.url === "/disconnect" && req.method === "POST") {
       token = "";
       code = null;

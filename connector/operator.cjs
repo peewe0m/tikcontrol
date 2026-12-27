@@ -68,7 +68,39 @@ function ensure(ok, message) {
   if (!ok) throw Error(message);
 }
 const normalized = (v) => JSON.parse(JSON.stringify(v));
+async function checkedBackup(io, marker, suffix) {
+  const name = marker + suffix;
+  const file = "file?name=" + name + ".backup&.proplist=name,size";
+  ensure((await io.read(file)).length === 0, "Backup filename in use.");
+  io.log("backup-started", { name });
+  await io.send("POST", "system/backup/save", {
+    name,
+    password: io.key,
+    encryption: "aes-sha256",
+    "dont-encrypt": "false",
+  });
+  const rows = await io.read(file);
+  ensure(
+    rows.length === 1 &&
+      rows[0].name === name + ".backup" &&
+      /^\d+$/.test(rows[0].size) &&
+      +rows[0].size > 0,
+    "Backup file not confirmed.",
+  );
+  io.log("backup-present", { name: rows[0].name, size: rows[0].size });
+  ensure(
+    await io.confirm("COPIED", {
+      file: rows[0].name,
+      size: rows[0].size,
+      instruction:
+        "Download this encrypted backup in WinBox and compare the byte count before continuing.",
+    }),
+    "Backup copy not confirmed.",
+  );
+}
+
 async function executeRecipe(recipe, io) {
+  if (recipe.kind === "members") return memberJob(recipe, io);
   const { kind, input, at, snapshot } = recipe;
   ensure(
     recipe.revision === 1 &&
@@ -109,36 +141,7 @@ async function executeRecipe(recipe, io) {
   if (!(await io.confirm("APPLY", summary))) return io.log("cancelled");
   checkTime();
   ensure(equal(await inspectNow(), baseline), "Approval invalidated.");
-  async function backup(suffix) {
-    const name = marker + suffix;
-    const file = "file?name=" + name + ".backup&.proplist=name,size";
-    ensure((await io.read(file)).length === 0, "Backup filename in use.");
-    io.log("backup-started", { name });
-    await io.send("POST", "system/backup/save", {
-      name,
-      password: io.key,
-      encryption: "aes-sha256",
-      "dont-encrypt": "false",
-    });
-    const rows = await io.read(file);
-    ensure(
-      rows.length === 1 &&
-        rows[0].name === name + ".backup" &&
-        /^\d+$/.test(rows[0].size) &&
-        +rows[0].size > 0,
-      "Backup file not confirmed.",
-    );
-    io.log("backup-present", { name: rows[0].name, size: rows[0].size });
-    ensure(
-      await io.confirm("COPIED", {
-        file: rows[0].name,
-        size: rows[0].size,
-        instruction:
-          "Download this encrypted backup in WinBox and compare the byte count before continuing.",
-      }),
-      "Backup copy not confirmed.",
-    );
-  }
+  const backup = (suffix) => checkedBackup(io, marker, suffix);
   await backup("-before");
   checkTime();
   ensure(equal(await inspectNow(), baseline), "State changed during backup.");
@@ -363,6 +366,11 @@ async function main() {
     await executeRecipe(recipe, {
       id,
       read,
+      print: (html) => {
+        const file = path.join(dir, id + ".html");
+        fs.writeFileSync(file, html, { flag: "wx", mode: 0o600 });
+        console.log("Open locally and print with Ctrl+P:", file);
+      },
       key,
       confirm,
       log,

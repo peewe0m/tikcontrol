@@ -33,6 +33,7 @@ async function requestLocal(path: string, proof: string) {
   const response = await fetch(bridge + path, {
     method:
       path === "reading" ||
+      path === "members" ||
       path === "sales" ||
       path === "configuration" ||
       path === "queues" ||
@@ -241,6 +242,7 @@ export function useRouterStatus() {
                 : "configuration",
         token,
       ),
+    readMembers: useCallback(() => requestLocal("members", token), [token]),
     readSales: useCallback(() => requestLocal("sales", token), [token]),
     live: token
       ? lost || !router

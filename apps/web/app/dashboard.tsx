@@ -1,4 +1,5 @@
 "use client";
+import { Members } from "./members";
 import { Configuration } from "./configuration";
 import { Portal } from "./portal";
 import { Vendos } from "./vendos";
@@ -536,7 +537,15 @@ export function Overview({
               <X />
             </button>
           </div>
-          {panel === 9 ? (
+          {panel === 2 ? (
+            <Members
+              status={status}
+              key={String(status.paired)}
+              sales={sales}
+              email={account.email}
+              setup={() => go(5)}
+            />
+          ) : panel === 9 ? (
             <Configuration
               key={String(status.paired)}
               status={status}

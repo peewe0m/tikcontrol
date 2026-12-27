@@ -104,6 +104,13 @@ function createBridge(site, code, first, read) {
       return finish(200, { token });
     }
     if (!token || proof !== token) return finish(403);
+    if (req.method === "GET" && req.url === "/members") {
+      try {
+        return finish(200, await registry(read));
+      } catch {
+        return finish(503);
+      }
+    }
     if (req.url === "/disconnect" && req.method === "POST") {
       token = "";
       code = null;

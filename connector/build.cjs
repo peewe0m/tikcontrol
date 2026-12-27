@@ -9,9 +9,19 @@ const adapter = ts.transpileModule(source, {
     module: ts.ModuleKind.CommonJS,
   },
 }).outputText;
+const members =
+  ts.transpileModule(fs.readFileSync("apps/web/app/voucher-model.ts", "utf8"), {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.CommonJS,
+    },
+  }).outputText + fs.readFileSync("connector/members.cjs", "utf8");
 fs.writeFileSync(
   "apps/web/public/tikcontrol-connector.txt",
   adapter +
+    "\n" +
+    members +
+    "\n" +
     "\n" +
     fs.readFileSync("connector/inspection.cjs", "utf8") +
     "\n" +
@@ -33,6 +43,8 @@ fs.writeFileSync(
   [
     adapter,
     planner,
+    members,
+    fs.readFileSync("connector/issue.cjs", "utf8"),
     fs.readFileSync("connector/inspection.cjs", "utf8"),
     fs.readFileSync("connector/operator.cjs", "utf8"),
   ].join("\n"),

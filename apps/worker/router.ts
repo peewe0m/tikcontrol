@@ -74,7 +74,7 @@ export async function transport(localPassword?: string): Promise<Reader> {
                 if (
                   (path.startsWith("system/") ||
                     path.startsWith("ip/dns?") ||
-                    /\/\*[0-9a-f]+$/i.test(path)) &&
+                    /\/\*[0-9a-f]+(?:\?|$)/i.test(path)) &&
                   rows &&
                   typeof rows === "object"
                 )

@@ -1036,3 +1036,38 @@ dialog:has(.portal) {
 .config .refresh {
   margin: 8px 6px 8px 0;
 }
+dialog:has(.members) {
+  width: min(94vw, 610px);
+  max-height: 90dvh;
+  overflow: auto;
+}
+.members nav {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.members nav button {
+  padding: 10px;
+  border: var(--border);
+  border-radius: 9px;
+  color: inherit;
+  background: transparent;
+}
+.members nav button[aria-pressed="true"] {
+  background: #6553e7;
+  color: white;
+}
+.members .ticket {
+  margin-top: 18px;
+  padding: 18px;
+  border: 1px dashed #9674ff;
+  border-radius: 14px;
+}
+.members a {
+  color: inherit;
+  text-decoration: underline;
+}
+.members summary {
+  overflow-wrap: anywhere;
+}
