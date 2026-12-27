@@ -197,6 +197,51 @@ test("isolated owner lifecycle", async (t) => {
   await capture(db, routerId, own.id, "Lab", read);
   assert.equal((await listSales(second)).days.length, 1);
   assert.equal((await listSales(approved)).days.length, 0);
+  const access = { branchId: own.id, email: body.email, role: "Staff" };
+  const mine = async () =>
+    (await fetch(base + "team/mine", { headers: { cookie: approved } })).json();
+  assert.equal((await send("team", approved, access)).status, 403);
+  assert.equal((await send("team", second, access)).status, 201);
+  assert.equal((await mine())[0].role, "Staff");
+  assert.equal(
+    (await send("team", second, { ...access, role: "Manager" })).status,
+    201,
+  );
+  assert.equal((await mine())[0].role, "Manager");
+  assert.equal(
+    (await send("team", second, { ...access, role: "Revoke" })).status,
+    201,
+  );
+  assert.equal((await mine()).length, 0);
+  const { transactionBatches } = await import("../dist/worker/sales.js");
+  const { recordBatch } = await import("../dist/api/branches.js");
+  const coin = {
+    identity: "Lab",
+    device: "V1",
+    id: "123",
+    occurredAt: Date.parse("2025-12-31T16:01:00Z"),
+    cents: 500,
+  };
+  const importCoin = async (item) =>
+    db.$transaction((tx) =>
+      recordBatch(
+        tx,
+        statusOrg,
+        "primary",
+        own.id,
+        transactionBatches(JSON.stringify(item), "Lab")[0],
+        true,
+      ),
+    );
+  const statusOrg = (
+    await db.branch.findUniqueOrThrow({ where: { id: own.id } })
+  ).organizationId;
+  assert.equal((await importCoin(coin)).changed, 1);
+  assert.equal((await importCoin(coin)).changed, 0);
+  await assert.rejects(importCoin({ ...coin, cents: 100 }));
+  await assert.rejects(importCoin({ ...coin, identity: "Other" }));
+  assert.equal((await listSales(approved)).coins.length, 0);
+  assert.equal((await listSales(second)).coins.length, 1);
   const row = {
     day: "2026-01-01",
     source: "juanfi",
@@ -215,7 +260,67 @@ test("isolated owner lifecycle", async (t) => {
   row.observedAt += 100;
   assert.equal((await branch(approved, record)).status, 409);
   assert.equal((await listSales(approved)).days[0].cents, "300");
-  assert.equal((await listSales(second)).days.length, 1);
+  assert.equal((await listSales(second)).days.length, 2);
+  const { settle } = await import("../dist/api/checkout.js");
+  const order = await db.checkout.create({
+    data: {
+      id: randomUUID(),
+      branchId: own.id,
+      minutes: 60,
+      cents: 10000,
+      provider: "cs_test",
+      codeHash: "test",
+      sealed: "fixture",
+    },
+  });
+  const paymentData = {
+    id: order.provider,
+    type: "checkout_session",
+    attributes: {
+      livemode: true,
+      reference_number: order.id,
+      payments: [
+        {
+          id: "pay_12345678",
+          type: "payment",
+          attributes: {
+            status: "paid",
+            currency: "PHP",
+            livemode: true,
+            source: { type: "gcash" },
+            amount: 10000,
+            amount_refunded: 0,
+            paid_at: Math.floor(Date.now() / 1000),
+          },
+        },
+      ],
+    },
+  };
+  const wrong = structuredClone(paymentData);
+  wrong.attributes.payments[0].attributes.amount = 6000;
+  await assert.rejects(settle(db, order, wrong));
+  await settle(db, order, paymentData);
+  await settle(db, order, paymentData);
+  assert.equal(await db.branchSale.count({ where: { source: "gcash" } }), 1);
+  const otherOrder = await db.checkout.create({
+    data: {
+      id: randomUUID(),
+      branchId: own.id,
+      minutes: 60,
+      cents: 10000,
+      provider: "cs_second",
+      codeHash: "test2",
+      sealed: "fixture",
+    },
+  });
+  paymentData.id = otherOrder.provider;
+  paymentData.attributes.reference_number = otherOrder.id;
+  await assert.rejects(settle(db, otherOrder, paymentData));
+  assert.equal(
+    (await send("checkout", approved, { action: "check", id: order.id }))
+      .status,
+    403,
+  );
   const expense = {
     ...record,
     rows: [{ ...row, source: "expense", reference: "Power 1" }],

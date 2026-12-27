@@ -45,6 +45,7 @@ enum Access {
 }
 
 model Owner {
+  assignments Assignment[]
   otpStep BigInt @default(0)
   termDays       Int?
   validUntil     DateTime?
@@ -96,6 +97,7 @@ model Payment {
 }
 
 model Branch {
+  assignments Assignment[]
   id             String       @id @default(uuid()) @db.Uuid
   organizationId String       @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id])
@@ -119,4 +121,28 @@ model BranchSale {
 
   @@unique([branchId, source, reference, day])
   @@index([branchId, day])
+}
+
+model Assignment {
+  id String @id @default(uuid()) @db.Uuid
+  branchId String @db.Uuid
+  employeeId String
+  role String
+  branch Branch @relation(fields:[branchId],references:[id],onDelete:Cascade)
+  employee Owner @relation(fields:[employeeId],references:[id],onDelete:Cascade)
+  @@unique([employeeId,branchId])
+}
+
+model Checkout {
+ id String @id @db.Uuid
+ branchId String @db.Uuid
+ codeHash String @unique
+ sealed String
+ minutes Int
+ cents Int
+ provider String? @unique
+ link String?
+ payment String? @unique
+ createdAt DateTime @default(now())
+ paidAt DateTime?
 }

@@ -1,3 +1,4 @@
+import { Checkout } from "./checkout";
 import { useRef, useEffect, useState } from "react";
 import { api } from "./session";
 import { peso, type useSales } from "./sales";
@@ -11,6 +12,12 @@ type Day = {
   cents: string;
 };
 type Report = {
+  coins: {
+    branchId: string;
+    reference: string;
+    observedAt: string;
+    cents: string;
+  }[];
   devices: { name: string; branchId: string; last: string }[];
   expenses: EntryWithBranch[];
   branches: Branch[];
@@ -280,6 +287,7 @@ export function BranchHistory({
         </label>
       </div>
       {selected && <p>Branch ID · {selected.id}</p>}
+      {selected && <Checkout key={selected.id} branchId={selected.id} />}
       {problem && <p role="alert">{problem}</p>}
       {report && (
         <>
@@ -414,6 +422,28 @@ export function BranchHistory({
                 </button>
               </form>
             )}
+            <details>
+              <summary>
+                Coin transactions ·{" "}
+                {days.some((r) => r.source === "coin")
+                  ? peso(sum(days, "coin").toString())
+                  : "No transaction feed records"}
+              </summary>
+              <p>
+                Latest 200 across branches. Already included in counters where
+                available. Compare totals separately.
+              </p>
+              {report.coins
+                .filter((c) => !branch || c.branchId === branch)
+                .map((c) => (
+                  <p key={c.reference}>
+                    {new Date(c.observedAt).toLocaleString("en-PH", {
+                      timeZone: "Asia/Manila",
+                    })}{" "}
+                    · {c.reference} · {peso(c.cents)}
+                  </p>
+                ))}
+            </details>
             <small>JuanFi counters · {groups.length} days with records</small>
             <h2>{peso(sum(days, "juanfi").toString())}</h2>
             <p>

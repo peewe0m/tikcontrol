@@ -128,3 +128,38 @@ test("verified HTTPS RouterOS fixture accepts only reads and rejects untrusted T
   assert.equal(Object.keys(report).length, 10);
   assert.deepEqual([...new Set(Object.values(report))], ["pass"]);
 });
+test("lab compares the selected coin delta and the same unused voucher", () => {
+  const snapshot = {
+    sales: {
+      today: "2026-12-27",
+      totals: ["100"],
+      devices: [{ device: "A", amounts: [100] }],
+    },
+    users: {
+      identity: "Lab",
+      members: [
+        {
+          voucher: { batch: "test", index: 1 },
+          stamp: "same",
+          active: 0,
+          uptime: "0s",
+          bytes: 0,
+        },
+      ],
+    },
+  };
+  const after = structuredClone(snapshot);
+  after.sales.devices[0].amounts[0] += 500;
+  after.users.members[0].active = 1;
+  assert.deepEqual(adapter.compareLab(snapshot, after, "A", 500, "test", 1), {
+    coinDelta: true,
+    voucherStarted: true,
+  });
+  after.users.members[0].stamp = "changed";
+  assert.equal(
+    adapter.compareLab(snapshot, after, "A", 500, "test", 1).voucherStarted,
+    false,
+  );
+  after.sales.today = "2026-12-28";
+  assert.throws(() => adapter.compareLab(snapshot, after, "A", 500, "test", 1));
+});

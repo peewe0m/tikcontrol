@@ -13,7 +13,11 @@ async function startLocal() {
   const mode = process.argv[2];
   if (mode === "--install-startup" || mode === "--remove-startup")
     return startup(mode === "--remove-startup");
-  if (mode && mode !== "--check" && mode !== "--acceptance")
+  if (
+    mode &&
+    mode !== "--check" &&
+    !["--acceptance", "--endurance", "--lab"].includes(mode)
+  )
     throw Error(
       "Use --check, --acceptance, --install-startup or --remove-startup.",
     );
@@ -51,6 +55,9 @@ async function startLocal() {
   if (!password) throw Error("Password required.");
   const read = await transport(password);
   console.log("Testing HTTPS access…");
+  if (mode === "--lab") return labTest(read);
+  if (mode === "--endurance")
+    return endurance(read, Number(process.argv[3] || 60));
   if (mode === "--check" || mode === "--acceptance") {
     const result = await readiness(read);
     console.table(result);

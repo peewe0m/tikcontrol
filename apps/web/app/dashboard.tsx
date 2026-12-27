@@ -1,4 +1,5 @@
 "use client";
+import { Team } from "./team";
 import { BranchHistory } from "./branches";
 import { Members } from "./members";
 import { Configuration } from "./configuration";
@@ -599,6 +600,7 @@ export function Overview({
                     : "Lifetime"}
                 </p>
               )}
+              <Team />
               <h3>Recent activity</h3>
               {account.events.map((event, i) => (
                 <p className="line" key={i}>

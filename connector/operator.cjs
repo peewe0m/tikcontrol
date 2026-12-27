@@ -288,8 +288,11 @@ function sender(password, ca) {
     });
 }
 async function main() {
+  const verify = process.argv[2] === "--verify-restored";
   ensure(
-    process.stdin.isTTY && process.stdout.isTTY && process.argv.length === 3,
+    process.stdin.isTTY &&
+      process.stdout.isTTY &&
+      process.argv.length === (verify ? 4 : 3),
     "Run interactively with one plan JSON file.",
   );
   if (process.argv[2] === "--history") {
@@ -320,7 +323,9 @@ async function main() {
     console.table(jobs);
     return;
   }
-  const recipe = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+  const recipe = JSON.parse(
+    fs.readFileSync(process.argv[verify ? 3 : 2], "utf8"),
+  );
   const host = (process.env.ROUTER_IP =
     (await prompt("Private router IP [10.10.10.1]")).trim() || "10.10.10.1");
   ensure(privateIP(host), "Private IPv4 required.");
@@ -335,6 +340,23 @@ async function main() {
     ).trim() || "C:\\TikControl\\certificates\\TikControl-CA.crt");
   const password = await prompt("Operator password (hidden)", true);
   const read = await transport(password);
+  if (verify) {
+    ensure(
+      recipe.revision === 1 &&
+        typeof recipe.kind === "string" &&
+        Object.hasOwn(routes, recipe.kind),
+      "Unsupported plan",
+    );
+    const current = normalized(
+      await configurationRead(read, routes[recipe.kind][0]),
+    );
+    ensure(
+      equal(recipe.snapshot, current),
+      "Current reading differs from the plan baseline. Review in WinBox.",
+    );
+    console.log("Read-only comparison passed for", recipe.kind, "only.");
+    return;
+  }
   const send = sender(password, fs.readFileSync(file));
   const key = await prompt(
     "New backup passphrase (hidden, store securely)",

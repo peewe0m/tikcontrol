@@ -83,3 +83,33 @@ test("sandbox credits a matching test checkout once and rejects payment reuse", 
   );
   db.close();
 });
+import { seal, unseal, unused } from "../dist/api/checkout.js";
+import { randomBytes } from "node:crypto";
+test("encrypted voucher binds to one checkout and requires unused time", async () => {
+  const key = randomBytes(32),
+    code = "ABCDEFGHJKLMNPQR",
+    sealed = seal(key, "one", code);
+  assert.equal(unseal(key, { id: "one", sealed }), code);
+  assert.throws(() => unseal(key, { id: "two", sealed }));
+  const u = {
+    name: code,
+    disabled: "false",
+    "limit-uptime": "1h",
+    comment: "TC9:12345678-1234-1234-1234-123456789012:1:10000",
+    uptime: "0s",
+    "bytes-in": "0",
+    "bytes-out": "0",
+  };
+  const read = async (p) =>
+    p.startsWith("system")
+      ? [{ name: "Lab" }]
+      : p.includes("active")
+        ? []
+        : [u];
+  assert.deepEqual(await unused(read, "Lab", code), {
+    cents: 10000,
+    minutes: 60,
+  });
+  u.uptime = "1m";
+  await assert.rejects(unused(read, "Lab", code));
+});

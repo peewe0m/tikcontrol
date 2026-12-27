@@ -679,6 +679,121 @@ async function acceptance(result) {
     process.exitCode = 2;
 }
 
+async function endurance(read, minutes) {
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 10080)
+    throw Error("Choose 1 to 10080 minutes");
+  const fs = require("node:fs");
+  const file = require("node:path").join(
+    require("node:os").homedir(),
+    "TikControl-endurance-" + Date.now() + ".jsonl",
+  );
+  fs.writeFileSync(file, "", { flag: "wx", mode: 0o600 });
+  console.log("Saving one read-only sample per minute", file);
+  const start = performance.now();
+  let first,
+    failures = 0;
+  for (let i = 0; i <= minutes; i++) {
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.max(0, start + 60000 * i - performance.now())),
+    );
+    const at = Date.now();
+    let ok = false;
+    try {
+      const current = await inspect(read, null);
+      first ??= current;
+      ok =
+        current.identity === first.identity &&
+        current.version === first.version &&
+        Date.now() - at < 30000 &&
+        performance.now() - start - i * 60000 < 30000;
+    } catch {}
+    if (!ok) failures++;
+    fs.appendFileSync(
+      file,
+      JSON.stringify({
+        at,
+        i,
+        minutes,
+        ok,
+        ms: Date.now() - at,
+        connectorRSS: process.memoryUsage().rss,
+      }) + "\n",
+      { flush: true },
+    );
+    if (!ok) console.error("Reading needs review", i);
+  }
+  console.log("Completed", minutes, "minutes. Failed samples", failures);
+  if (failures) process.exitCode = 2;
+}
+function compareLab(a, b, device, cents, batch, index) {
+  const deviceReading = (x) => x.sales.devices.find((d) => d.device === device);
+  const voucher = (x) =>
+    x.users.members.filter(
+      (m) => m.voucher?.batch === batch && m.voucher.index === index,
+    );
+  const from = deviceReading(a),
+    to = deviceReading(b),
+    old = voucher(a),
+    now = voucher(b);
+  if (
+    !a.sales.totals ||
+    !b.sales.totals ||
+    !a.users.identity ||
+    a.users.identity !== b.users.identity ||
+    a.sales.today !== b.sales.today ||
+    !from ||
+    !to ||
+    from.unavailable ||
+    to.unavailable ||
+    old.length !== 1 ||
+    now.length !== 1 ||
+    !Number.isSafeInteger(cents) ||
+    cents <= 0
+  )
+    throw Error("Incomplete or inconsistent lab readings");
+  return {
+    coinDelta: to.amounts[0] - from.amounts[0] === cents,
+    voucherStarted:
+      old[0].stamp === now[0].stamp &&
+      !old[0].disabled &&
+      !old[0].active &&
+      seconds(old[0].uptime) === 0 &&
+      old[0].bytes === 0 &&
+      (now[0].active > 0 || seconds(now[0].uptime) > 0),
+  };
+}
+module.exports.compareLab = compareLab;
+async function labTest(read) {
+  const rl = require("node:readline/promises").createInterface({
+    input: process.stdin,
+    output: process.stdout,
+  });
+  const sample = async () => ({
+    sales: await readSales(read),
+    users: await registry(read),
+  });
+  try {
+    const device = (await rl.question("Isolated test vendo name: ")).trim();
+    const cents = Number(await rl.question("Expected increase in centavos: "));
+    const batch = (
+      await rl.question(
+        "Test voucher batch UUID (never enter the voucher code): ",
+      )
+    ).trim();
+    const index = Number(await rl.question("Voucher index, starting at 1: "));
+    const a = await sample();
+    compareLab(a, a, device, cents, batch, index);
+    await rl.question(
+      "On isolated equipment, insert the test coin and redeem the unused voucher. Press Enter after the readings settle.",
+    );
+    const result = compareLab(a, await sample(), device, cents, batch, index);
+    console.table(result);
+    if (!result.coinDelta || !result.voucherStarted) process.exitCode = 2;
+  } finally {
+    rl.close();
+  }
+}
+
 // Appended after the compiled read-only RouterOS adapter.
 const http = require("node:http");
 const crypto = require("node:crypto");
@@ -694,7 +809,11 @@ async function startLocal() {
   const mode = process.argv[2];
   if (mode === "--install-startup" || mode === "--remove-startup")
     return startup(mode === "--remove-startup");
-  if (mode && mode !== "--check" && mode !== "--acceptance")
+  if (
+    mode &&
+    mode !== "--check" &&
+    !["--acceptance", "--endurance", "--lab"].includes(mode)
+  )
     throw Error(
       "Use --check, --acceptance, --install-startup or --remove-startup.",
     );
@@ -732,6 +851,9 @@ async function startLocal() {
   if (!password) throw Error("Password required.");
   const read = await transport(password);
   console.log("Testing HTTPS access…");
+  if (mode === "--lab") return labTest(read);
+  if (mode === "--endurance")
+    return endurance(read, Number(process.argv[3] || 60));
   if (mode === "--check" || mode === "--acceptance") {
     const result = await readiness(read);
     console.table(result);

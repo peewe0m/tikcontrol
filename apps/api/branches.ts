@@ -72,7 +72,23 @@ export class Branches {
       select: { branchId: true, day: true, reference: true, cents: true },
       orderBy: { day: "desc" },
     });
+    const coins = await db.branchSale.findMany({
+      where: {
+        branch: { organizationId },
+        source: "coin",
+        day: { gte: from, lte: to },
+      },
+      orderBy: { observedAt: "desc" },
+      take: 200,
+      select: {
+        branchId: true,
+        reference: true,
+        observedAt: true,
+        cents: true,
+      },
+    });
     return {
+      coins: coins.map((c) => ({ ...c, cents: String(c.cents) })),
       devices: devices.map((d) => ({
         branchId: d.branchId,
         name: d.reference,
@@ -142,6 +158,7 @@ export async function recordBatch(
   id: string,
   branchId: string,
   rows: Record<string, unknown>[],
+  trustedFeed = false,
 ) {
   if (
     !(await tx.branch.findFirst({
@@ -159,7 +176,9 @@ export async function recordBatch(
     )
       throw new BadRequestException();
     if (
-      !["juanfi", "voucher", "cash", "expense"].includes(source) ||
+      !(trustedFeed
+        ? source === "coin" && cents > 0
+        : ["juanfi", "voucher", "cash", "expense"].includes(source)) ||
       !validDate(day) ||
       !Number.isSafeInteger(cents) ||
       cents < 0 ||
@@ -177,7 +196,7 @@ export async function recordBatch(
       organizationId,
       source,
       reference,
-      source === "voucher" ? "" : day,
+      source === "voucher" || source === "coin" ? "" : day,
     ]);
     const old = await tx.branchSale.findUnique({ where: { dedupe } });
     if (old) {
@@ -185,6 +204,8 @@ export async function recordBatch(
         throw new ConflictException(
           "Record already assigned to a different branch or day.",
         );
+      if (source === "coin" && old.observedAt.getTime() !== observedAt)
+        throw new ConflictException();
       if (old.cents === BigInt(cents)) {
         if (source === "juanfi" && observedAt > old.observedAt.getTime())
           await tx.branchSale.update({
@@ -194,6 +215,7 @@ export async function recordBatch(
         continue;
       }
       if (
+        source === "coin" ||
         source === "expense" ||
         source === "voucher" ||
         observedAt <= old.observedAt.getTime() ||

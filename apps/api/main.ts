@@ -1,3 +1,5 @@
+import { HotspotCheckout } from "./checkout";
+import { Team } from "./team";
 import { Branches } from "./branches";
 import { Commercial } from "./commercial";
 import { RouterController } from "./router";
@@ -31,7 +33,15 @@ class HealthController {
   }
 }
 @Module({
-  controllers: [HealthController, Auth, RouterController, Commercial, Branches],
+  controllers: [
+    HotspotCheckout,
+    Team,
+    HealthController,
+    Auth,
+    RouterController,
+    Commercial,
+    Branches,
+  ],
 })
 class ApiModule {}
 async function start() {

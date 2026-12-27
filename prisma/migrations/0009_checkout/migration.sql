@@ -1,0 +1,6 @@
+CREATE TABLE "Checkout" (
+ "id" UUID PRIMARY KEY, "branchId" UUID NOT NULL REFERENCES "Branch"("id"),
+ "codeHash" TEXT NOT NULL UNIQUE, "sealed" TEXT NOT NULL, "minutes" INTEGER NOT NULL, "cents" INTEGER NOT NULL,
+ "provider" TEXT UNIQUE, "link" TEXT, "payment" TEXT UNIQUE,
+ "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, "paidAt" TIMESTAMP(3)
+);

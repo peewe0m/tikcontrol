@@ -1,3 +1,4 @@
+import { Shared } from "./team";
 import { useEffect, useState } from "react";
 import {
   Layers,
@@ -74,6 +75,7 @@ export function Activation({
           Your account is approved. Enter the key from your master admin to
           unlock your workspace.
         </p>
+        <Shared />
         <label>
           License key
           <span>

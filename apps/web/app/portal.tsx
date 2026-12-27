@@ -219,6 +219,44 @@ export function Portal() {
             Export HTML
           </button>
           <button
+            disabled={
+              !saved ||
+              busy ||
+              !page ||
+              !["login.html", "status.html"].includes(page.file.name)
+            }
+            onClick={async () => {
+              if (!page) return;
+              try {
+                const bytes = await crypto.subtle.digest(
+                  "SHA-256",
+                  await page.file.arrayBuffer(),
+                );
+                const baseline = Array.from(new Uint8Array(bytes), (b) =>
+                  b.toString(16).padStart(2, "0"),
+                ).join("");
+                download(
+                  page.file.name + ".plan.json",
+                  new Blob(
+                    [
+                      JSON.stringify({
+                        baseline,
+                        page: page.file.name,
+                        theme,
+                        labels,
+                      }),
+                    ],
+                    { type: "application/json" },
+                  ),
+                );
+              } catch {
+                warn("Open over HTTPS to create a deployment plan.");
+              }
+            }}
+          >
+            Export deployment plan
+          </button>
+          <button
             onClick={() => {
               set(defaults);
               edit(page?.data.buttons.map((b) => b.text) ?? []);

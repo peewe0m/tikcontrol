@@ -190,6 +190,13 @@ export class Commercial {
                 },
               });
             }
+            if (
+              method === "gcash" &&
+              (await tx.checkout.findUnique({
+                where: { payment: String(body.reference).toUpperCase() },
+              }))
+            )
+              throw new ConflictException();
             await tx.payment.create({
               data: {
                 ownerId: id,
