@@ -1071,3 +1071,43 @@ dialog:has(.members) {
 .members summary {
   overflow-wrap: anywhere;
 }
+.history .line input {
+  flex: 1;
+  min-width: 0;
+}
+.history .line {
+  gap: 10px;
+}
+.history section {
+  padding: 18px;
+  border-radius: 16px;
+}
+.history summary {
+  font-weight: 600;
+}
+.commercial dialog select {
+  display: block;
+  width: 100%;
+  padding: 10px;
+  background: #272350;
+  color: white;
+  border-radius: 10px;
+  border: var(--border);
+  margin: 10px 0 16px;
+}
+.dailyBars {
+  height: 112px;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 8px;
+  background: #181737;
+  border-radius: 12px;
+}
+.dailyBars span {
+  flex: 1;
+  min-width: 6px;
+  background: linear-gradient(#44ccff, #7544ef);
+  border-radius: 4px 4px 0 0;
+}

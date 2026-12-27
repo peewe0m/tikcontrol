@@ -8,6 +8,7 @@ datasource db {
 }
 
 model Organization {
+  branches  Branch[]
   id        String   @id @default(uuid()) @db.Uuid
   name      String
   createdAt DateTime @default(now())
@@ -42,6 +43,8 @@ enum Access {
 }
 
 model Owner {
+  termDays       Int?
+  validUntil     DateTime?
   deletedAt      DateTime?
   licenseHash    String?      @unique
   issuedAt       DateTime?
@@ -79,10 +82,38 @@ model Event {
 }
 
 model Payment {
+  method    String   @default("manual")
+  days      Int?
   id        String   @id @default(uuid()) @db.Uuid
   ownerId   String
   owner     Owner    @relation(fields: [ownerId], references: [id])
   reference String   @unique
   cents     Int
   createdAt DateTime @default(now())
+}
+
+model Branch {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  name           String
+  code           String
+  sales          BranchSale[]
+
+  @@unique([organizationId, code])
+}
+
+model BranchSale {
+  dedupe     String   @unique
+  id         String   @id @default(uuid()) @db.Uuid
+  branchId   String   @db.Uuid
+  branch     Branch   @relation(fields: [branchId], references: [id])
+  day        String
+  source     String
+  reference  String
+  cents      BigInt
+  observedAt DateTime
+
+  @@unique([branchId, source, reference, day])
+  @@index([branchId, day])
 }

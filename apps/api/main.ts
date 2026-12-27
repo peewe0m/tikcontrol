@@ -1,3 +1,4 @@
+import { Branches } from "./branches";
 import { Commercial } from "./commercial";
 import { RouterController } from "./router";
 import "dotenv/config";
@@ -29,7 +30,9 @@ class HealthController {
     return { database: true, worker: true };
   }
 }
-@Module({ controllers: [HealthController, Auth, RouterController, Commercial] })
+@Module({
+  controllers: [HealthController, Auth, RouterController, Commercial, Branches],
+})
 class ApiModule {}
 async function start() {
   const app = await NestFactory.create(ApiModule);

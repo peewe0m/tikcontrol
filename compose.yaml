@@ -14,5 +14,21 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+  backups:
+    image: postgres:17-alpine
+    entrypoint: ["sh", "/backup.sh"]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGDATABASE: tikcontrol
+      PGUSER: tikcontrol
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./scripts/backup.sh:/backup.sh:ro
+      - archives:/archives
 volumes:
+  archives:
   pgdata:

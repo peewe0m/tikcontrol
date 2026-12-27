@@ -142,14 +142,65 @@ test("isolated owner lifecycle", async (t) => {
     403,
   );
   assert.equal((await manage("delete", { id: "primary" })).status, 400);
-  const { key } = await (await manage("issue")).json();
+  const { key } = await (await manage("issue", { days: "30" })).json();
   assert.ok(key.startsWith("TC-"));
   assert.equal((await send("activate", approved, { key })).status, 201);
   assert.equal((await send("activate", approved, { key })).status, 400);
   assert.equal((await health(approved)).status, 200);
   await send("presence", approved, {});
+  const branch = (token, body) => send("branches", token, body);
+  const listSales = async (token) =>
+    (
+      await fetch(base + "branches?from=2026-01-01&to=2026-12-31", {
+        headers: { cookie: token },
+      })
+    ).json();
+  const shop = await (
+    await branch(approved, { action: "create", name: "Test Shop" })
+  ).json();
+  assert.ok(shop.id);
+  const row = {
+    day: "2026-01-01",
+    source: "juanfi",
+    reference: "Lab/1",
+    cents: 200,
+    observedAt: Date.now(),
+  };
+  const record = { action: "record", branchId: shop.id, rows: [row] };
+  assert.equal((await branch(second, record)).status, 400);
+  assert.equal((await branch(approved, record)).status, 201);
+  assert.equal((await (await branch(approved, record)).json()).changed, 0);
+  row.cents = 300;
+  row.observedAt += 100;
+  assert.equal((await branch(approved, record)).status, 201);
+  row.cents = 100;
+  row.observedAt += 100;
+  assert.equal((await branch(approved, record)).status, 409);
+  assert.equal((await listSales(approved)).days[0].cents, "300");
+  assert.equal((await listSales(second)).days.length, 0);
+  assert.equal((await summary()).total, 0);
+  const initial = await db.owner.findUniqueOrThrow({
+    where: { id: request.id },
+  });
+  assert.equal(initial.validUntil - initial.activatedAt, 30 * 86400000);
+  await db.owner.update({
+    where: { id: request.id },
+    data: { validUntil: new Date(0) },
+  });
+  assert.equal((await health(approved)).status, 403);
+  assert.equal((await branch(approved, record)).status, 403);
   const payment = { amount: "250.50", reference: "TEST-01" };
-  assert.equal((await manage("payment", payment)).status, 201);
+  assert.equal((await manage("renew", { ...payment, days: "7" })).status, 400);
+  assert.equal((await manage("renew", { ...payment, days: "90" })).status, 201);
+  assert.equal((await health(approved)).status, 200);
+  const expires = async () =>
+    +(await db.owner.findUniqueOrThrow({ where: { id: request.id } }))
+      .validUntil;
+  const after = await expires();
+  assert.ok(after > Date.now() + 89 * 86400000);
+  assert.equal((await manage("renew", { ...payment, days: "90" })).status, 409);
+  assert.equal(await expires(), after);
+  assert.equal((await summary()).monthly[0].cents, "25050");
   assert.equal((await manage("payment", payment)).status, 409);
   const report = await summary();
   assert.equal(report.total, 25050);

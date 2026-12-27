@@ -1,4 +1,5 @@
 "use client";
+import { BranchHistory } from "./branches";
 import { Members } from "./members";
 import { Configuration } from "./configuration";
 import { Portal } from "./portal";
@@ -70,6 +71,7 @@ const features = [
   ],
   [Wifi, "Portal editor", "Customize your hotspot pages."],
   [Settings2, "Configuration", "Preview router changes."],
+  [ChartSpline, "Branch sales", "Sales history and branch management."],
 ] as const;
 const cards = [
   [Wallet, "Today's sales", "₱2,480", "of ₱3,000 goal", 83],
@@ -383,7 +385,7 @@ export function Overview({
           <button
             title="Notifications"
             aria-label="Notifications"
-            onClick={() => open(10)}
+            onClick={() => open(12)}
           >
             <Bell />
           </button>
@@ -537,7 +539,13 @@ export function Overview({
               <X />
             </button>
           </div>
-          {panel === 2 ? (
+          {panel === 10 ? (
+            <BranchHistory
+              account={account}
+              sales={sales}
+              identity={status.paired ? status.live?.identity : undefined}
+            />
+          ) : panel === 2 ? (
             <Members
               status={status}
               key={String(status.paired)}
@@ -582,6 +590,15 @@ export function Overview({
                 Sign out
                 <LogOut />
               </button>
+              {!account.master && (
+                <p>
+                  Subscription ·{" "}
+                  {account.validUntil
+                    ? "Valid until " +
+                      new Date(account.validUntil).toLocaleString()
+                    : "Lifetime"}
+                </p>
+              )}
               <h3>Recent activity</h3>
               {account.events.map((event, i) => (
                 <p className="line" key={i}>

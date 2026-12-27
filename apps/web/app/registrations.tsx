@@ -16,13 +16,21 @@ type Row = {
   email: string;
   access: string;
   activatedAt: string | null;
+  validUntil: string | null;
+  termDays: number | null;
   issuedAt: string | null;
   active: boolean;
   signedIn: boolean;
   lastLogin: string | null;
   createdAt: string;
 };
-type Summary = { total: number; count: number; customers: Row[] };
+type Summary = {
+  gcash: boolean;
+  monthly: { month: string; method: string; count: number; cents: string }[];
+  total: number;
+  count: number;
+  customers: Row[];
+};
 const post = (path: string, body: object) =>
   api(path, {
     method: "POST",
@@ -144,8 +152,12 @@ export function Admin({
     [
       KeyRound,
       "Full access",
-      rows.filter((r) => r.activatedAt).length,
-      "Activated customers",
+      rows.filter(
+        (r) =>
+          r.activatedAt &&
+          (!r.validUntil || Date.parse(r.validUntil) > Date.now()),
+      ).length,
+      "Current licenses",
     ],
   ] as const;
   const view = rows.filter(
@@ -159,6 +171,7 @@ export function Admin({
     issue: "Generate full-access key",
     revoke: "Revoke full access",
     payment: "Record payment",
+    renew: "Record payment and renew",
   };
   function action(row: Row, name: string, label: string) {
     return (
@@ -210,6 +223,42 @@ export function Admin({
             </button>
           ))}
         </div>
+        <section>
+          <h2>License revenue · Philippine time</h2>
+          <p>
+            {
+              rows.filter(
+                (r) => r.validUntil && Date.parse(r.validUntil) <= Date.now(),
+              ).length
+            }{" "}
+            expired ·{" "}
+            {
+              rows.filter(
+                (r) =>
+                  r.validUntil &&
+                  Date.parse(r.validUntil) > Date.now() &&
+                  Date.parse(r.validUntil) <= Date.now() + 7 * 86400000,
+              ).length
+            }{" "}
+            expiring within seven days
+          </p>
+          {!data?.monthly?.length && <p>No payments recorded.</p>}
+          {data?.monthly?.map((m) => (
+            <div className="line" key={m.month + m.method}>
+              <p>
+                {m.month} ·{" "}
+                {m.method === "gcash" ? "GCash via PayMongo" : "Manual"} ·{" "}
+                {m.count} payments
+              </p>
+              <b>
+                {(Number(m.cents) / 100).toLocaleString("en-PH", {
+                  style: "currency",
+                  currency: "PHP",
+                })}
+              </b>
+            </div>
+          ))}
+        </section>
         <section>
           <div className="line">
             <h2>Registrations · {rows.length}</h2>
@@ -266,9 +315,15 @@ export function Admin({
               </div>
               <small>
                 {row.activatedAt
-                  ? "Full access"
+                  ? row.validUntil
+                    ? (Date.parse(row.validUntil) <= Date.now()
+                        ? "Expired "
+                        : "Until ") +
+                      new Date(row.validUntil).toLocaleDateString()
+                    : "Lifetime"
                   : row.issuedAt
-                    ? "Key issued"
+                    ? "Key issued · " +
+                      (row.termDays ? row.termDays + " days" : "Lifetime")
                     : row.access}
               </small>
               <div className="actions">
@@ -282,6 +337,9 @@ export function Admin({
                         row.issuedAt ? "Replace key" : "Generate key",
                       )}
                     {row.issuedAt && action(row, "revoke", "Revoke")}
+                    {row.activatedAt &&
+                      row.validUntil &&
+                      action(row, "renew", "Renew")}
                     {action(row, "payment", "Record payment")}
                   </>
                 )}
@@ -336,7 +394,9 @@ export function Admin({
                     report(
                       result.status === 409
                         ? "Duplicate reference or account changed. Refresh and check."
-                        : "Unable to save. Check your entries.",
+                        : result.status === 503
+                          ? "Provider unavailable. No payment recorded."
+                          : "Unable to save. Check the amount and payment reference.",
                     );
                     return;
                   }
@@ -350,8 +410,39 @@ export function Admin({
                 }
               }}
             >
-              {dialog.action === "payment" ? (
+              {(dialog.action === "issue" || dialog.action === "renew") && (
+                <label>
+                  Subscription term
+                  <select name="days" defaultValue="30">
+                    {dialog.action === "issue" && (
+                      <option value="0">Lifetime</option>
+                    )}
+                    {[30, 90, 365].map((days) => (
+                      <option value={days} key={days}>
+                        {days} days
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {dialog.action === "payment" || dialog.action === "renew" ? (
                 <>
+                  {dialog.action === "renew" && (
+                    <p>
+                      Extend from the later of today or the current expiry.
+                      Submit a new paid receipt only once.
+                    </p>
+                  )}
+                  <label>
+                    Payment verification
+                    <select name="method">
+                      <option value="manual">Manually confirmed receipt</option>
+                      <option disabled={!data?.gcash} value="gcash">
+                        GCash via PayMongo{" "}
+                        {data?.gcash ? "" : "· not configured"}
+                      </option>
+                    </select>
+                  </label>
                   <label>
                     Amount received (PHP)
                     <span>
@@ -366,7 +457,7 @@ export function Admin({
                     </span>
                   </label>
                   <label>
-                    Unique receipt reference
+                    Unique reference or PayMongo payment ID
                     <span>
                       <input
                         required
@@ -386,7 +477,7 @@ export function Admin({
                       delete:
                         "Remove this registration and end all sessions? Payment and audit records will be retained. This cannot be undone.",
                       issue:
-                        "This one-time key unlocks all available customer features until revoked. Any unused key will stop working.",
+                        "The selected term begins at activation. Any unused key will stop working.",
                       revoke: "End all sessions and invalidate the license?",
                     }[dialog.action]
                   }

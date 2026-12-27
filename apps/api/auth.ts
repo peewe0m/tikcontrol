@@ -95,6 +95,7 @@ export class Auth {
         select: {
           email: true,
           activatedAt: true,
+          validUntil: true,
           events: {
             orderBy: { createdAt: "desc" },
             take: 15,
@@ -290,6 +291,7 @@ export async function licensed(req: IncomingMessage) {
       where: {
         id: session.ownerId,
         activatedAt: { not: null },
+        OR: [{ validUntil: null }, { validUntil: { gt: new Date() } }],
         deletedAt: null,
       },
     }))

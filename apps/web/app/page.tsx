@@ -14,6 +14,7 @@ import { Overview } from "./dashboard";
 export type Account = {
   master: boolean;
   activatedAt: string | null;
+  validUntil?: string | null;
   email: string;
   events: { createdAt: string; action: string }[];
 };
@@ -88,6 +89,33 @@ export default function Home() {
       document.removeEventListener("visibilitychange", ping);
     };
   }, [account?.email, account?.master]);
+  const expired =
+    !!account?.validUntil && Date.parse(account.validUntil) <= Date.now();
+  useEffect(() => {
+    if (!account?.validUntil || account.master) return;
+    const timer = setInterval(() => {
+      if (Date.parse(account.validUntil!) <= Date.now()) void load();
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [account?.validUntil, account?.master]);
+  if (expired && !account?.master)
+    return (
+      <div className="access">
+        <section>
+          <h1>Subscription expired</h1>
+          <p>
+            Contact your master admin to renew access. Your saved data is
+            retained.
+          </p>
+          <button className="refresh" onClick={load}>
+            Check renewal
+          </button>
+          <button className="alternate" onClick={logout}>
+            Sign out
+          </button>
+        </section>
+      </div>
+    );
   if (account?.master && !personal)
     return <Admin workspace={() => switchView(true)} logout={logout} />;
   if (account && !account.master && !account.activatedAt)
